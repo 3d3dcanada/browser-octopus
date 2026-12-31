@@ -2,6 +2,8 @@
 // through the companion, every MCP client (Claude Code, Codex, Goose, Octopus).
 import { parseKeys } from './keys.js';
 import { isPrivateUrl, consequence, formStep, askerName, mustAsk, siteLine, blockedBy, fullUrl, webTab, NOT_WEB, filePath } from './guard.js';
+import { parseQuery, searchAnswer } from './search.js';
+import { plain } from './words.js';
 import { zoomFor, downloadLine, changeText, shortUrl } from './report.js';
 import { RUNTIME_V } from './runtime-version.js';
 import { IDENTITY, quadMap, compose, apply, invert, mappedSize } from './geometry.js';
@@ -746,11 +748,11 @@ const TOOLS = {
 
   async find({ tabId, query }, ctx) {
     await scopedTab(tabId, ctx);
-    const top = await page(tabId, 'find', { query });
-    const inFrames = (await Promise.all((await readableFrames(tabId)).map(f => page(tabId, 'find', { query }, f.frameId).catch(() => ''))))
-      .filter(h => h && !h.startsWith('Nothing on the page matches'));
-    if (!inFrames.length) return text(top);
-    return text([top.startsWith('Nothing on the page matches') ? '' : top, ...inFrames].filter(Boolean).join('\n'));
+    const q = parseQuery(query);
+    if (!q.words.length) throw new Error('Say what to look for');
+    const none = { full: [], near: [], texts: [] };
+    const found = await Promise.all([page(tabId, 'find', q), ...(await readableFrames(tabId)).map(f => page(tabId, 'find', q, f.frameId).catch(() => none))]);
+    return text(searchAnswer(query, found, q.kind));
   },
 
   async get_page_text({ tabId, max_chars }, ctx) {
@@ -990,9 +992,34 @@ const TOOLS = {
     return text(`Window is now ${width}x${height}`);
   },
 
-  async wait({ seconds }) {
-    await sleep(Math.min(Math.max(Number(seconds) || 1, 0), 30) * 1000);
-    return text(`Waited ${seconds} s`);
+  async wait({ seconds, tabId, text: want, gone }, ctx) {
+    if (want === undefined && gone === undefined) {
+      await sleep(Math.min(Math.max(Number(seconds) || 1, 0), 30) * 1000);
+      return text(`Waited ${seconds} s`);
+    }
+    if (want !== undefined && gone !== undefined) throw new Error('Give text or gone, not both');
+    if (!plain(want ?? gone)) throw new Error('Say which words to wait for');
+    const t0 = Date.now(), end = t0 + Math.min(Math.max(Number(seconds) || 30, 1), 120) * 1000;
+    const said = `"${want ?? gone}"`;
+    for (;;) {
+      await scopedTab(tabId, ctx); // the page may have moved on to a site that is off limits
+      // A page on its way to the next one cannot answer: neither there nor gone.
+      const on = await Promise.all([page(tabId, 'shows', { text: want ?? gone }), ...(await readableFrames(tabId)).map(f => page(tabId, 'shows', { text: want ?? gone }, f.frameId).catch(() => false))]).catch(() => null);
+      if (on && on.includes(true) === (want !== undefined)) return text(`${said} ${want !== undefined ? 'is there' : 'is gone'} after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      if (Date.now() >= end) return { ...text(`${said} ${want !== undefined ? 'did not show up' : 'is still there'} after ${Math.round((Date.now() - t0) / 1000)} s`), isError: true };
+      await sleep(400);
+    }
+  },
+
+  async ask_person({ tabId, what }, ctx) {
+    const tab = await scopedTab(tabId, ctx);
+    if (typeof ctx.handOver !== 'function') return refused('There was no way to reach the person. Tell them what you need instead.');
+    if (!String(what || '').trim()) throw new Error('Say what the person should do');
+    const answer = await ctx.handOver({ who: askerName(ctx), what: String(what), site: siteLine(tab.url), tabId, windowId: tab.windowId, session: ctx.session || ctx.source });
+    if (answer === 'waiting') return text('The person has not finished yet. Call ask_person again with the same tab to keep waiting.');
+    if (answer !== true) return refused('The person closed the request without doing it. Ask them what to do.');
+    const now = await scopedTab(tabId, ctx);
+    return text(`The person says it is done. The tab now shows "${now.title}" (${shortUrl(now.url)})`);
   },
 
   async fetch_url({ url, max_chars = 50000 }, ctx) {

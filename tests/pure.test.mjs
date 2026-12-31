@@ -7,7 +7,9 @@ import { readFileSync } from 'node:fs';
 import { RUNTIME_V } from '../extension/lib/runtime-version.js';
 import { toOpenAI, toAnthropic, anthropicAccumulator, openaiAccumulator, parseTextToolCalls, flattenForText } from '../extension/lib/models.js';
 import { compact, toToolResult, runAgent } from '../extension/lib/agent.js';
-import { formStep, isPrivateUrl, consequence, mustAsk, askerName, siteOf, questionLines, blockedBy, siteEntry, fullUrl, isWebUrl, webTab, consequential, filePath, shownPath, siteLine, hereLine } from '../extension/lib/guard.js';
+import { formStep, isPrivateUrl, consequence, mustAsk, askerName, siteOf, questionLines, blockedBy, siteEntry, fullUrl, isWebUrl, webTab, filePath, shownPath, siteLine, hereLine } from '../extension/lib/guard.js';
+import { consequential, everydayWord, plain } from '../extension/lib/words.js';
+import { parseQuery, searchAnswer } from '../extension/lib/search.js';
 import { callModel } from '../extension/lib/models.js';
 import { IDENTITY, quadMap, compose, apply, invert, mappedSize } from '../extension/lib/geometry.js';
 import TOOLS from '../extension/lib/tools.json' with { type: 'json' };
@@ -378,6 +380,7 @@ test('changeText says what an action changed, briefly', () => {
 test('the page runtime version in tools.js matches page-runtime.js', () => {
   const v = Number(/const V = (\d+);/.exec(readFileSync(new URL('../extension/lib/page-runtime.js', import.meta.url), 'utf8'))[1]);
   assert.equal(RUNTIME_V, v);
+  assert.doesNotThrow(() => new Function(readFileSync(new URL('../extension/lib/page-runtime.js', import.meta.url), 'utf8')), 'it is injected as text, so nothing else checks its syntax');
 });
 
 test('words that make a press ask, and everyday words that do not', () => {
@@ -388,6 +391,53 @@ test('words that make a press ask, and everyday words that do not', () => {
   const quiet = ['Sign in', 'Sign out', 'Sign-in', 'Sign on', 'Signed', 'Cancel', 'Continue', 'Save', 'Save changes', 'Apply', 'Add to cart', 'Next', 'Search',
     'Close', 'OK', 'Accept all cookies', 'Allow cookies', 'Accept all', 'Allow all', 'Cookie settings'];
   for (const n of quiet) assert.equal(consequential(n), false, n);
+});
+
+test('the same words in French, Spanish, German, Portuguese and Italian, with or without accents', () => {
+  const asks = ['Acheter', 'Acheter maintenant', 'Commander', 'Payer 20 $', 'Passer la commande', 'Envoyer', 'Publier', 'Répondre', 'Supprimer', 'Accepter et continuer', 'J’accepte', 'S\'abonner', 'RÉSERVER', 'Annuler mon abonnement', 'Effacer le compte',
+    'Comprar', 'Compra ahora', 'Pagar', 'Realizar pedido', 'Enviar', 'Eliminar', 'Aceptar', 'Suscribirse', 'Suscríbete', 'Cancelar la suscripción',
+    'Jetzt kaufen', 'Zahlungspflichtig bestellen', 'Bezahlen', 'Senden', 'Löschen', 'Bestätigen', 'Überweisen', 'Ich stimme zu', 'Kündigen', 'Veröffentlichen',
+    'Finalizar compra', 'Excluir conta', 'Aceitar', 'Assinar', 'Apagar', 'Compartilhar', 'Cancelar assinatura',
+    'Acquista ora', 'Paga', 'Invia', 'Elimina', 'Conferma', 'Rimuovi', 'Vai alla cassa', 'Abbonati', 'Accetto'];
+  for (const n of asks) assert.equal(consequential(n), true, n);
+  const quiet = ['Se connecter', 'Suivant', 'Mes commandes', 'Panier', 'Ajouter au panier', 'Tout accepter', 'Accepter tous les cookies', 'Effacer les filtres', 'Enregistrer', 'Fermer', 'Annuler',
+    'Iniciar sesión', 'Mis pedidos', 'Aceptar todas las cookies', 'Aceptar todo', 'Añadir al carrito', 'Quitar filtros', 'Cancelar', 'Guardar',
+    'Anmelden', 'Alle akzeptieren', 'Alle Cookies akzeptieren', 'Weiter', 'In den Warenkorb', 'Zahlen und Fakten', 'Firma und Team', 'Abbrechen', 'Speichern',
+    'Entrar', 'Próximo', 'Aceitar todos', 'Adicionar ao carrinho', 'Ordina per prezzo', 'Accetta tutti', 'Accedi', 'Aggiungi al carrello', 'Annulla',
+    'Movie poster', 'Stain remover', 'Employment', 'Postcode', 'Payment methods', 'Signal'];
+  for (const n of quiet) assert.equal(consequential(n), false, n);
+  for (const n of ['Suivant', 'Précédent', 'Weiter', 'Zurück', 'Siguiente', 'Próximo', 'Avanti', 'Rechercher', 'Buscar']) assert.equal(everydayWord(n), true, n);
+  for (const n of ['Continuer et payer', 'Weiter und bezahlen', 'Nextcloud']) assert.equal(everydayWord(n), false, n);
+});
+
+test('a headline that only opens a page is not asked about; a short link that may act is', () => {
+  const link = (name, goes = true) => consequence('click', { ref: 'r' }, { name, role: 'link', goes });
+  assert.equal(link('How to buy a house and pay less tax in ten steps'), null);
+  assert.match(link('How to buy a house and pay less tax in ten steps', false), /How to buy/, 'a link that runs script');
+  assert.match(link('Click here to confirm your subscription'), /confirm/);
+  assert.match(link('Delete'), /Delete/);
+});
+
+test('a search is taken apart into what is meant, other words for it, and the kind of thing', () => {
+  const q = s => { const { terms, kind } = parseQuery(s); return [terms.map(t => t[0]), kind]; };
+  assert.deepEqual(q('login link'), [['login'], 'link']);
+  assert.deepEqual(q('the search box'), [['search'], 'box']);
+  assert.deepEqual(q('sign in button'), [['sign in'], 'button']);
+  assert.deepEqual(q('link to releases'), [['releases'], 'link']);
+  assert.deepEqual(q('heading about reproduction'), [['reproduction'], 'heading']);
+  assert.deepEqual(q('about us'), [['about us'], null]);
+  assert.deepEqual(q('Box'), [['box'], null], 'a word alone is the thing itself');
+  assert.deepEqual(q('Résumé'), [['resume'], null]);
+  assert.ok(parseQuery('login link').terms[0].includes('sign in'));
+  assert.deepEqual(parseQuery('last "purchased"').words, ['last', 'purchased']);
+  const none = { full: [], near: [], texts: [] };
+  assert.match(searchAnswer('x y', [none], null), /^Nothing on the page matches "x y"/);
+  assert.equal(searchAnswer('x', [{ ...none, full: [[0.7, 'b'], [0.2, 'far behind']] }, { ...none, full: [[0.9, 'a']] }], null), 'a\nb', 'frames are ranked together');
+  assert.match(searchAnswer('x y', [{ ...none, near: [[0.4, 'c']] }], null), /^Nothing holds all of "x y"\. Closest:\nc$/);
+});
+
+test('the your-turn window names who asks and shows the agent\'s wording as a quote', () => {
+  assert.deepEqual(questionLines({ who: 'The outside agent "Codex"', what: 'Sign in to the bank', site: 'a.ca', hand: true }), ['Your turn', 'The outside agent "Codex" needs you on a.ca: "Sign in to the bank"']);
 });
 
 test('the model is told the tab id and site, never the page title or the rest of the address', () => {

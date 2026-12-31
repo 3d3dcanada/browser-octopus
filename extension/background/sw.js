@@ -29,7 +29,7 @@ function summarize(args) {
 
 async function toolWithLog(tool, args, ctx) {
   const started = Date.now();
-  const result = await runTool(tool, args, { ...ctx, ask: q => askPerson(q, ctx), host: hostRequest });
+  const result = await runTool(tool, args, { ...ctx, ask: q => askPerson(q, ctx), handOver: handToPerson, host: hostRequest });
   // The site is read after the step, so a navigation is listed under where it went.
   const tab = Number.isInteger(args?.tabId) ? await chrome.tabs.get(args.tabId).catch(() => null) : null;
   let site = '';
@@ -83,8 +83,36 @@ function askNow(q, ctx, until) {
   });
 }
 
+// ---------- handing a tab to the person ----------
+// A sign-in or a check takes as long as it takes, and a call may not wait for ever. So the small window stays, a call
+// that has waited long enough says so, and the next one for the same tab waits on the same window.
+const HAND_MS = 150000;
+const hands = new Map(); // tabId + session -> { q, popup, answer: Promise }
+
+async function handToPerson(q) {
+  const key = `${q.tabId}|${q.session}`;
+  let h = hands.get(key);
+  if (!h) {
+    const id = crypto.randomUUID();
+    h = { q: { ...q, id, hand: true } };
+    h.answer = new Promise(resolve => { h.done = v => { asks.delete(id); if (h.popup) chrome.windows.remove(h.popup).catch(() => {}); resolve(v); }; });
+    hands.set(key, h);
+    asks.set(id, h);
+    // On top, but the person keeps typing where they were; Show me the tab brings the tab forward.
+    chrome.windows.create({ url: chrome.runtime.getURL(`confirm/confirm.html?id=${id}`), type: 'popup', width: 440, height: 320, focused: false })
+      .then(w => { if (asks.get(id) === h) h.popup = w.id; else chrome.windows.remove(w.id).catch(() => {}); })
+      .catch(() => h.done(false));
+  }
+  const answer = await Promise.race([h.answer, new Promise(r => setTimeout(r, HAND_MS, 'waiting'))]);
+  if (answer !== 'waiting') hands.delete(key);
+  return answer;
+}
+
 chrome.windows.onRemoved.addListener(winId => {
   for (const a of asks.values()) if (a.popup === winId) a.done(false);
+});
+chrome.tabs.onRemoved.addListener(tabId => {
+  for (const h of hands.values()) if (h.q.tabId === tabId) h.done(false);
 });
 
 // ---------- companion ----------
@@ -143,6 +171,7 @@ async function onHostMessage(msg) {
     const result = await toolWithLog(msg.tool, msg.args || {}, { source, client: msg.client, session: msg.session, place: msg.place, here, deadline: Date.now() + 170000 });
     host?.postMessage({ type: 'tool_result', id: msg.id, result });
   } else if (msg.type === 'session_end') {
+    for (const h of hands.values()) if (h.q.session === msg.session) h.done(false);
     await endSession(msg.session);
   } else {
     if (msg.type === 'claude_done') grants.delete(msg.run_id);
@@ -205,6 +234,10 @@ function confirmWindow(port) {
     if (!a) return port.postMessage({ kind: 'gone' });
     if (m.kind === 'get') { mine = a; a.port = port; port.postMessage({ kind: 'confirm', ...a.q }); }
     else if (m.kind === 'confirm_answer' && a === mine) a.done(m.yes === true);
+    else if (m.kind === 'show_tab' && a === mine && a.q.hand) { // the person's own press, so the tab may take the front
+      chrome.tabs.update(a.q.tabId, { active: true }).catch(() => {});
+      chrome.windows.update(a.q.windowId, { focused: true }).catch(() => {});
+    }
   });
   port.onDisconnect.addListener(() => mine?.done(false));
 }

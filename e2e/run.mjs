@@ -223,6 +223,21 @@ cv.onclick = e => { m.textContent = 'drawn ' + e.isTrusted; };</script>`); }
 <form onsubmit="return false"><input type="search" name="q" aria-label="Scripted"><button>Save</button></form>
 <form action="/two"><input type="search" name="q" aria-label="Switched"><button formmethod="post">Save</button></form>
 <form action="/two"><input type="search" name="q" aria-label="Deleting"><button>Delete all</button></form>`); }
+  // What people ask for in their own words: a picture of a cart, a box with no label, a link called More, headings, near misses.
+  if (req.url === '/words') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><meta charset="utf-8"><title>Words</title>
+<nav><a href="/two">login</a> <a href="/two"><svg class="icon-cart" width="20" height="20"><rect width="20" height="20"/></svg></a> <a href="/two?a=1">Résumés</a></nav>
+<p>You can log in to see your searches in a box.</p><form action="/find"><input name="q"></form><h2>Reproduction</h2><h2>Diet</h2>
+<button aria-label="Dismiss">×</button><button>Add to basket</button><a href="/two?p=2">More</a>
+<iframe src="/words-frame" title="Inner" style="width:300px;height:80px"></iframe>`); }
+  if (req.url === '/words-frame') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><button>Track parcel</button>'); }
+  // Words that come and go, on the page and on the page after it.
+  if (req.url === '/waits') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Waits</title><p id="m">Loading</p>
+<script>setTimeout(() => { m.textContent = 'Order  confirmed'; }, 1200); setTimeout(() => { location = '/two'; }, 3500);</script>`); }
+  // A sign-in, for the person, and buttons in other languages.
+  if (req.url === '/signin') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Sign-in</title>
+<input type="password" id="pw" aria-label="Password"><input id="code" autocomplete="one-time-code" aria-label="Code"><input id="user" aria-label="User" value="sam"><p id="m">out</p>
+<button onclick="m.textContent = 'gekauft'">Jetzt kaufen</button><button onclick="m.textContent = 'achete'">Acheter</button><button onclick="m.textContent = 'suivant'">Suivant</button>
+<a href="/two" id="h">How to buy a house and pay less tax in ten steps</a>`); }
   if (req.url === '/keys') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(KEYS); }
   if (req.url.split('?')[0] === '/two') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Page two</title><h1>Second page</h1>'); }
   res.writeHead(200, { 'content-type': 'text/html' });
@@ -511,6 +526,58 @@ try {
     await unasked('key', { tabId: t, keys: 'Enter' });
     for (const yes of [true, false]) assert.doesNotMatch((await asked('click', { tabId: t, ref: send }, yes)).q, /also covers/);
     assert.equal(await pageSays(t, 'return m.textContent'), JSON.stringify({ Continue: 1, 'Get rates': 3, Send: 1 }));
+    await call('tab_close', { tabId: t });
+  });
+  await check('find: everyday words get the right thing first, in any frame, and a near miss is offered', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/words' })).txt).tabId;
+    const first = async q => (await call('find', { tabId: t, query: q })).txt.split('\n')[0];
+    assert.match(await first('login link'), /^link "login"/);
+    assert.match(await first('sign in'), /^link "login"/);
+    assert.match(await first('search box'), /^textbox \[ref_/);
+    assert.match(await first('shopping cart icon'), /^link \[ref_\w+\].*looks="icon-cart"/);
+    assert.match(await first('next page'), /^link "More"/);
+    assert.match(await first('close button'), /^button "Dismiss"/);
+    assert.match(await first('add to cart'), /^button "Add to basket"/);
+    assert.match(await first('heading about reproduction'), /^heading "Reproduction"/);
+    assert.match(await first('resume'), /^link "Résumés"/);
+    assert.match(await first('track parcel button'), /^button "Track parcel" \[ref_f\d+_/);
+    const near = (await call('find', { tabId: t, query: 'track invoice' })).txt;
+    assert.match(near, /^Nothing holds all of "track invoice"\. Closest:\nbutton "Track parcel"/);
+    assert.match((await call('find', { tabId: t, query: 'zeppelin' })).txt, /^Nothing on the page matches "zeppelin"/);
+    await call('tab_close', { tabId: t });
+  });
+  await check('wait: for words to show up, to go away, across a new page, and it says when they never came', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/waits' })).txt).tabId;
+    assert.match((await call('wait', { tabId: t, text: 'order confirmed', seconds: 10 })).txt, /^"order confirmed" is there after [\d.]+ s$/);
+    assert.match((await call('wait', { tabId: t, gone: 'loading' })).txt, /is gone after/);
+    assert.match((await call('wait', { tabId: t, text: 'Second page', seconds: 10 })).txt, /is there after/);
+    const never = (await rpc('tools/call', { name: 'wait', arguments: { tabId: t, text: 'zeppelin', seconds: 1 } })).result;
+    assert.ok(never.isError && /"zeppelin" did not show up after \d s/.test(never.content[0].text));
+    await call('tab_close', { tabId: t });
+  });
+  await check('ask_person: the person does it in the tab and presses Done; Not now is a no; what they typed is not told', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/signin' })).txt).tabId;
+    const done = await asked('ask_person', { tabId: t, what: 'Sign in to the test page' }, true, 'your-turn.png');
+    assert.match(done.q, /Your turn[\s\S]*The outside agent "e2e" needs you on 127\.0\.0\.1:\d+: "Sign in to the test page"[\s\S]*Press Done/);
+    assert.match(done.txt, /The person says it is done\. The tab now shows "Sign-in"/);
+    const no = await asked('ask_person', { tabId: t, what: 'Sign in again' }, false);
+    assert.ok(no.r.isError && /without doing it/.test(no.txt));
+    await pageSays(t, "pw.value = 'hunter2hunter2'; code.value = '482913'; return 1");
+    const seen = (await call('read_page', { tabId: t })).txt + (await call('find', { tabId: t, query: 'password' })).txt;
+    assert.match(seen, /textbox "Password" \[ref_\w+\] filled/);
+    assert.match(seen, /textbox "User" \[ref_\w+\] value="sam"/);
+    assert.doesNotMatch(seen, /hunter2|482913/);
+    await call('tab_close', { tabId: t });
+  });
+  await check('gate: buying asks in German and French too; Suivant and a headline about buying do not', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/signin' })).txt).tabId;
+    const ref = async q => (await call('find', { tabId: t, query: q })).txt.match(/\[(ref_\w+)\]/)[1];
+    const unasked = args => Promise.race([call('click', args), new Promise((_, no) => setTimeout(no, 8000, new Error('asked')))]);
+    assert.match((await asked('click', { tabId: t, ref: await ref('Jetzt kaufen') }, false)).q, /Jetzt kaufen/);
+    assert.match((await asked('click', { tabId: t, ref: await ref('Acheter') }, false)).q, /Acheter/);
+    await unasked({ tabId: t, ref: await ref('Suivant') });
+    assert.equal(await pageSays(t, 'return m.textContent'), 'suivant');
+    assert.match((await unasked({ tabId: t, ref: await ref('How to buy a house') })).txt, /now "Page two"/);
     await call('tab_close', { tabId: t });
   });
   await check('click: the events, focus and results of a press, whichever way it is made', async () => {

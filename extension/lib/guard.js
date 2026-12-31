@@ -1,4 +1,5 @@
 // Pure safety rules shared by the tools. Tested in tests/.
+import { consequential, everydayWord, eachTime } from './words.js';
 
 // True for this computer and private networks: a model steered by a web page must not reach
 // printers, routers or local services through fetch_url.
@@ -18,36 +19,15 @@ export function isPrivateUrl(url) {
 
 // ---------- the confirm gate ----------
 
-// Words on a control that make pressing it consequential. English only; other languages are not covered yet.
-// Everyday steps are left out on purpose (Continue, Next, Save, Apply, Add to cart, OK, Close, a dialog's
-// plain Cancel): a question on every ordinary click teaches people to press yes.
-export const CONSEQUENTIAL = new RegExp('\\b(' + [
-  // spends or moves money
-  'buy', 'purchase', 'place (your )?order', 'order now', 'pay', 'checkout', 'check out', 'transfer', 'withdraw', 'donate', 'book now',
-  // speaks or publishes for the person
-  'send', 'submit', 'post', 'publish', 'reply', 'share',
-  // removes something
-  'delete', 'remove',
-  // gives another app access, or agrees, signs or approves in the person's name ("sign in" and "sign out" are not signing)
-  'authori[sz]e', 'allow', 'grant', 'accept', 'agree', 'approve', 'confirm', 'sign(?!\\s*-?\\s*(in|on|out|off)\\b)',
-  // starts or ends something that bills
-  'subscribe', 'unsubscribe', 'sign up',
-  'cancel\\s+(my\\s+|your\\s+|the\\s+|this\\s+)?(subscription|order|plan|membership|booking|reservation|account|payment|trial)',
-].join('|') + ')\\b', 'i');
-// A cookie banner's "Accept all" or "Allow cookies" is asked on nearly every site and gives no account away.
-const COOKIES = /cookie|^\s*(accept|allow)\s+all\s*$/i;
-export const consequential = name => CONSEQUENTIAL.test(name) && !(COOKIES.test(name) && !CONSEQUENTIAL.test(name.replace(/\b(accept|allow)\b/gi, '')));
-
 const clip = (s, n = 80) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
 const named = t => `the ${t.role && t.role !== 'generic' ? t.role.replace('-', ' ') : 'element'}${t.name ? ` "${clip(t.name)}"` : ''}`;
 // Steps through a form that send nothing for good. Not when the form holds a password or a payment card.
-const EVERYDAY = /^\s*(continue|next|back|previous|search|find|filter|calculate)\b/i;
-const everyday = (name, t) => EVERYDAY.test(name || '') && !consequential(name) && !t.secret;
+const everyday = (name, t) => everydayWord(name || '') && !t.secret;
 // A button with no type is a submit button even outside a form, where it submits nothing.
-const pressing = t => !!t && (consequential(t.name || '') || (t.type === 'submit' && t.inForm && !everyday(t.name, t)));
+// A headline ("How to buy a house in ten steps") is a link to read. A short one ("Delete", "Click here to confirm") may act.
+const headline = t => t.goes && (t.name || '').trim().split(/\s+/).length >= 8;
+const pressing = t => !!t && ((consequential(t.name || '') && !headline(t)) || (t.type === 'submit' && t.inForm && !everyday(t.name, t)));
 
-// Buttons that speak, sign up or pay in the person's name without a word from the list above: asked every time.
-const EACH_TIME = /\b(comment|tweet|invite|register|create|apply|order|message|envoyer|publier|payer|acheter|commander|supprimer|valider|enviar|publicar|pagar|comprar|eliminar|senden|kaufen|bezahlen|l[öo]schen)\b/i;
 /**
  * The name of the button when a press only sends a form with a named button of no consequence ("Get rates"), else null.
  * One yes then covers that button on that site for a while, so the same screen does not ask over and over.
@@ -55,7 +35,7 @@ const EACH_TIME = /\b(comment|tweet|invite|register|create|apply|order|message|e
 export function formStep(t) {
   if (!t?.inForm || t.secret || consequential(t.name || '')) return null;
   const name = t.type === 'submit' ? t.name : t.submits;
-  return name && !consequential(name) && !EACH_TIME.test(name) ? name : null;
+  return name && !consequential(name) && !eachTime(name) ? name : null;
 }
 
 /**
@@ -169,7 +149,9 @@ export function siteOf(url) {
 }
 
 // The question as shown: a title and one sentence saying who, what and where.
-export function questionLines({ who, what, site, covers }) {
+export function questionLines({ who, what, site, covers, hand }) {
+  // what is the agent's own wording here, so it stands in quotes after who says it.
+  if (hand) return ['Your turn', `${who} needs you${site ? ` on ${site}` : ''}: "${clip(what, 200)}"`];
   return ['Allow this?', `${who} wants to ${what}${site ? ` on ${site}` : ''}.${covers ? ' Yes also covers this button here for the next hour.' : ''}`];
 }
 

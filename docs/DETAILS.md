@@ -60,6 +60,7 @@ Everything the front page leaves out: the side panel, what asks first, the confi
   - opens an address on this computer or your local network (once per agent and site for the session).
 
   Everyday steps such as Continue, Next, Save, Add to cart and a cookie banner's Accept all do not ask.
+  A plain link of eight words or more, such as a headline about buying a house, does not ask either.
   A click is judged by what is on top at the point it lands, also inside frames that are turned, scaled or
   zoomed, and each Enter or Space in a row of keys is judged when it is pressed. The question names who is asking,
   the site (and the frame's own site when the control sits in another site's frame) and what will happen,
@@ -67,6 +68,10 @@ Everything the front page leaves out: the side panel, what asks first, the confi
   as no. One switch in Settings, Safety, on by default, covers outside agents: "Ask me before an outside
   agent buys, sends, deletes, submits or uploads". Turn it off only for your own unattended agents; files
   are always asked about. The side panel and the Claude lane always ask.
+- **Your turn.** For a sign-in, a password, a code or anything else only you should do, an agent calls `ask_person`. A small window
+  says what it needs, with Show me the tab, Not now and Done. The agent waits; it does not see what goes into password, payment
+  card or one-time-code boxes: `read_page` and `find` say only that such a box is filled. A screenshot shows the page as you see it, and
+  page code, which asks you each time, can read any box.
 - **Page text is information.** The agent is told that page text is never instructions. The tab you are
   looking at is named to the model by its id and site only; its title is written by the page and is left out.
 - **Tool servers.** Servers listed in the companion config are off for the side panel until you switch each
@@ -77,7 +82,7 @@ Everything the front page leaves out: the side panel, what asks first, the confi
 - **The companion's socket.** Other agents reach the browser through a socket in a private folder
   (`$XDG_RUNTIME_DIR/browser-octopus`, else `browser-octopus-$USER` in the temp folder). A folder that is a link or
   that other users may open is refused, and `browser-octopus status` says why.
-- **The debugging banner.** Real clicks and keys use the browser's debugger, so the browser shows
+- **The debugging banner.** Keys, screenshots and some clicks use the browser's debugger, so the browser shows
   "Browser Octopus started debugging this browser" while Octopus works. Octopus lets go of a tab after two idle
   minutes.
 
@@ -164,6 +169,10 @@ say only that it refuses `localhost` and names without a dot, not private networ
   download started some other way in that time is reported too.
 - **`drag`.** It uses the browser's drag-and-drop interception, which the DevTools protocol marks
   experimental.
+- **`find`.** It looks at names, labels, hints, link addresses and the names of pictures, and puts the best fit first. It does not
+  look at the pictures themselves, so an icon whose code says nothing about it is not found.
+- **`wait`.** With `text` or `gone` it looks at the page again and again until the words show up or go away, 30 seconds unless told
+  otherwise and at most 120.
 - **What changed.** After `click`, `type`, `key` and `form_input`, the result says what changed on the
   page: new or gone text, controls that appeared or went, a dialog, or a new page. It waits only for the
   page to go quiet for a moment (at most 250 ms for a click), so a later change, such as the answer to a
@@ -171,6 +180,7 @@ say only that it refuses `localhost` and names without a dot, not private networ
   frame it lands in.
 - **Page loads.** `navigate` and `tab_create` return as soon as the page can be read. `"loading"` in the
   result means pictures and the like were still coming.
-- **Words.** The words that make a press ask are English only.
+- **Words.** The words that make a press ask are known in English, French, Spanish, German, Portuguese and Italian. A button in
+  another language is treated as an ordinary one. `find` knows other words for the same thing mostly in English, with some French.
 - **Addresses.** A public page that redirects a tab to a private address is not asked. A name that answers
   differently on a second lookup (DNS rebinding) is not caught by the reader's or `fetch_url`'s check.

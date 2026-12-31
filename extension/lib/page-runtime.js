@@ -2,7 +2,7 @@
 // Refs map to elements through WeakRefs, so a ref dies with its element instead of leaking it.
 (() => {
   // Bump V when the runtime gains a function, so a page injected by an older copy gets the new one.
-  const V = 13;
+  const V = 14;
   if (window.__octopus?.V === V) return;
 
   const byId = new Map();
@@ -114,8 +114,12 @@
     if (e.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(e.type)) return clean(e.value, n);
     const t = e.innerText ?? e.textContent;
     if (t && t.trim()) return clean(t, n);
-    return clean(e.getAttribute('title') || e.getAttribute('placeholder') || '', n);
+    // A button that is only a picture is named by the picture.
+    const pic = e.querySelector('img[alt]:not([alt=""]), [aria-label], svg title');
+    return clean(e.getAttribute('title') || e.getAttribute('placeholder') || pic?.getAttribute('aria-label') || pic?.getAttribute('alt') || pic?.textContent || '', n);
   }
+
+  const secret = e => e.type === 'password' || /(^|\s)(cc-|one-time-code|(current|new)-password)/.test(e.getAttribute('autocomplete') || '');
 
   function describe(e) {
     const role = roleOf(e);
@@ -126,7 +130,7 @@
     if (interactive(e)) line += ` [${refFor(e)}]`;
     if (e.tagName === 'A' && e.href) line += ` href="${shortHref(e.getAttribute('href'))}"`;
     if ('value' in e && e.tagName !== 'BUTTON' && e.tagName !== 'OPTION' && e.type !== 'checkbox' && e.type !== 'radio' && e.value)
-      line += ` value="${clean(String(e.value), 200)}"`;
+      line += secret(e) ? ' filled' : ` value="${clean(String(e.value), 200)}"`; // what a person typed into a password or card box is not told
     if (e.placeholder) line += ` placeholder="${clean(e.placeholder)}"`;
     if (e.type === 'checkbox' || e.type === 'radio') line += e.checked ? ' checked' : ' unchecked';
     if (e.getAttribute('aria-checked')) line += ` checked=${e.getAttribute('aria-checked')}`;
@@ -186,37 +190,101 @@
     return head + lines.join('\n') + (cut ? `\n[cut at ${max_chars} characters: use filter "interactive", ref_id or find]` : '');
   }
 
-  // Controls, headings and labels first; then plain text, as the smallest element that holds all the words.
-  function find({ query }) {
-    if (tiny()) return '';
-    const words = clean(query, 500).toLowerCase().split(' ').filter(Boolean);
-    const has = t => words.every(w => t.includes(w));
-    const controls = [];
-    const texts = [];
-    const walk = e => { // true when e or something in it matched
-      if (SKIP_TAGS.has(e.tagName) || !visible(e)) return false;
-      const act = interactive(e);
-      let hit = false;
-      if (act || /^H[1-6]$/.test(e.tagName) || e.tagName === 'LABEL') {
-        hit = has([nameOf(e, 2000), e.getAttribute('placeholder'), e.getAttribute('title'), e.getAttribute('name'), e.id].join(' ').toLowerCase());
+  const plain = s => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // Whether text holds a word or phrase: 1 as whole words, less as the start of one ("release" in "Releases"), 0 not.
+  function fits(text, term) {
+    let best = 0;
+    for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+      const before = i === 0 || !/[a-z0-9]/.test(text[i - 1]);
+      const after = !/[a-z0-9]/.test(text[i + term.length] || ' ');
+      if (before && after) return 1;
+      best = Math.max(best, before && term.length > 2 ? 0.85 : term.length > 3 ? 0.6 : 0);
+    }
+    return best;
+  }
+  // The whole word, then its plural or singular.
+  const holdsWord = (text, term) => fits(text, term) || (term.length > 4 && term.endsWith('s') ? 0.9 * fits(text, term.slice(0, -1)) : 0);
+  const KIND_ROLES = { button: ['button', 'menuitem', 'switch', 'tab'], link: ['link', 'menuitem'], box: ['textbox', 'searchbox', 'combobox', 'spinbutton', 'file-input'],
+    check: ['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'], choice: ['combobox', 'listbox', 'option', 'menu'], heading: ['heading'], tab: ['tab'] };
+
+  // Controls, headings and labels, scored by how well they fit; then plain text, as the smallest element that holds
+  // all the words close together. query is taken apart by search.js, which also puts the answer into words.
+  function find({ words, terms, kind }) {
+    const out = { full: [], near: [], texts: [] };
+    if (tiny()) return out;
+    const wanted = kind && KIND_ROLES[kind];
+    const asked = words.join(' ');
+    // What a control says of itself, and how much each part counts.
+    const parts = e => {
+      const pic = e.childElementCount && e.childElementCount < 12 ? [...e.querySelectorAll('svg, use, i, img, span')].slice(0, 6).map(x => `${x.getAttribute('class') || ''} ${x.getAttribute('href') || x.getAttribute('src')?.split('/').pop() || ''}`).join(' ') : '';
+      const attrs = ['placeholder', 'title', 'name', 'id', 'type', 'autocomplete', 'data-testid'].map(a => e.getAttribute(a) || '').join(' ')
+        + (e.form && editable(e) ? ` ${e.form.getAttribute('action') || ''} ${e.form.getAttribute('role') || ''}${/^(q|query)$/.test(e.name) ? ' search' : ''}` : '');
+      const spaced = t => plain(t.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-/.#?=&:]+/g, ' '));
+      return [[plain(nameOf(e, 2000)), 1], [plain(attrs) + ' ' + spaced(attrs), 0.75],
+        [e.tagName === 'A' ? spaced((e.getAttribute('href') || '').slice(0, 200)) : '', 0.55], [spaced(`${typeof e.className === 'string' ? e.className : ''} ${pic}`), kind === 'icon' && !nameOf(e) ? 1 : 0.45]];
+    };
+    const score = e => {
+      const of = parts(e), name = of[0][0];
+      let sum = 0, met = 0;
+      for (const term of terms) {
+        let best = 0;
+        term.forEach((t, i) => of.forEach(([text, weight]) => {
+          const h = text && holdsWord(text, t);
+          if (h) best = Math.max(best, h * weight * (i ? 0.9 : 1));
+        }));
+        sum += best;
+        if (best) met++;
       }
-      const at = controls.length;
+      const right = !wanted || wanted.includes(roleOf(e)) || (kind === 'button' && e.tagName === 'A' && /\bb(tn|utton)\b/i.test(e.className));
+      if (terms.length ? !met : !right) return null;
+      let s = terms.length ? sum / terms.length : 0.5;
+      if (name && (name === asked || terms.length === 1 && terms[0].includes(name))) s += 0.3;
+      else if (name) s += 0.1 * Math.min(1, asked.length / name.length);
+      // People say button for a link that looks like one, and the other way round.
+      if (wanted) s += right ? 0.25 : /^(button|link)$/.test(kind) && /^(button|link)$/.test(roleOf(e)) ? 0.1 : -0.3;
+      else if (interactive(e)) s += kind === 'icon' && !name ? 0.25 : 0.05; // an icon seldom has a name
+      return { s, full: met === terms.length && s >= 0.35 };
+    };
+    // Where a text holds every word within a sentence or two, or -1.
+    const together = t => {
+      for (let i = t.indexOf(words[0]); i >= 0; i = t.indexOf(words[0], i + 1)) {
+        const from = Math.max(0, i - 200), bit = t.slice(from, i + 200);
+        if (words.every(w => (w.length > 4 ? bit.includes(w) : fits(bit, w) >= 0.85 || bit.includes(' ' + w)))) return from + Math.min(...words.map(w => bit.indexOf(w)));
+      }
+      return -1;
+    };
+    const hits = [];
+    const walk = e => { // true when e or something in it holds the words
+      if (SKIP_TAGS.has(e.tagName) || !visible(e)) return false;
+      const head = /^H[1-6]$/.test(e.tagName);
+      const got = (interactive(e) || head || e.tagName === 'LABEL') ? score(e) : null;
+      const at = hits.length;
       const inner = kids(e).map(walk).includes(true);
       // A focusable box is named by all it holds: when the match is something in it, that is the answer.
-      if (hit && !(inner && roleOf(e) === 'generic')) controls.splice(at, 0, e);
-      hit ||= inner;
-      if (!hit && e.textContent.length < 3000 && has(e.textContent.toLowerCase())) {
-        const t = clean(e.innerText, 3000);
-        const at = has(t.toLowerCase()) ? Math.min(...words.map(w => t.toLowerCase().indexOf(w))) : -1;
-        if (at >= 0) { hit = true; texts.push(`text "${(at > 80 ? '…' : '') + clean(t.slice(at > 80 ? at - 40 : 0), 200).replace(/"/g, "'")}" [${refFor(e)}]`); }
+      const mine = got && !(inner && roleOf(e) === 'generic');
+      if (mine) hits.splice(at, 0, [got, e]);
+      let hit = !!(mine && got.full) || inner;
+      if (!hit && words.length && e.textContent.length < 3000) {
+        const t = clean(e.innerText, 3000), i = together(plain(t));
+        if (i >= 0) { hit = true; out.texts.push(`text "${(i > 80 ? '…' : '') + clean(t.slice(i > 80 ? i - 40 : 0), 200).replace(/"/g, "'")}" [${refFor(e)}]`); }
       }
       return hit;
     };
     walk(document.body);
-    const hits = [...controls.slice(0, 25).map(e => describe(e) + (interactive(e) ? '' : ` [${refFor(e)}]`)), ...texts.slice(0, 10)];
-    const more = controls.length + texts.length - hits.length;
-    return hits.length ? hits.join('\n') + (more ? `\n(${more} more match; add a word to narrow it)` : '')
-      : `Nothing on the page matches "${query}". Try fewer words or read_page.`;
+    const line = e => {
+      const l = describe(e) + (interactive(e) ? '' : ` [${refFor(e)}]`);
+      const look = !nameOf(e) && clean([e.id, typeof e.className === 'string' ? e.className : '', e.querySelector('svg, i, use')?.getAttribute('class')].filter(Boolean).join(' '), 40);
+      return look ? `${l} looks="${look}"` : l; // a control with no name of its own
+    };
+    const best = k => hits.filter(([g]) => g.full === k).sort((a, b) => b[0].s - a[0].s).slice(0, 30).map(([g, e]) => [g.s, line(e)]);
+    out.full = best(true);
+    if (!out.full.length && !out.texts.length) out.near = best(false);
+    return out;
+  }
+
+  // Whether the page shows this text now, for wait.
+  function shows({ text }) {
+    return plain(document.body?.innerText).includes(plain(text)) || plain(document.title).includes(plain(text));
   }
 
   // Where the page's own content is: its main part, or the one article that is most of it. A page of many
@@ -387,6 +455,8 @@
   const SECRET = 'input[type="password"], [autocomplete*="cc-"]';
   function formOf(e) {
     const form = e.form || e.closest?.('form');
+    // goes: a link that only opens another page.
+    if (e.tagName === 'A' && /^https?:/.test(e.href) && !/^#/.test(e.getAttribute('href')) && !e.hasAttribute('onclick')) return { inForm: !!form, goes: true, secret: !!form?.querySelector(SECRET) };
     if (!form) return { inForm: false };
     const button = buttonOf(form);
     return { inForm: true, lookup: opensAddress(form, button), searchForm: !!form.closest('search, [role="search"]'),
@@ -593,7 +663,7 @@
     };
   }
 
-  const api = { outline, find, pageText, markdown, point, info, infoAt, press, focus, setValue, mark, scrollAt, frameIndex, frameBox, markFrame, viewport, probeBox, visibleControls, settle, snap, changes };
+  const api = { outline, find, shows, pageText, markdown, point, info, infoAt, press, focus, setValue, mark, scrollAt, frameIndex, frameBox, markFrame, viewport, probeBox, visibleControls, settle, snap, changes };
   // Every call says which frame this document is (0 for the top), for the refs it makes.
   window.__octopus = { V, call(fn, args) { framePart = args?.__frame ? `f${args.__frame}_` : ''; return api[fn](args); } };
 })();
