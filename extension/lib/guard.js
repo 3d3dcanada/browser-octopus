@@ -61,9 +61,12 @@ export function consequence(tool, args = {}, target) {
     if (key === 'enter') {
       if (target === null) return 'press Enter where Octopus cannot see the page';
       if (parts.includes('shift') && target.multiLine) return null; // a new line
-      if (target.inForm || pressing(target)) return `press Enter on ${named(target)}, which may send the form`;
       // Chat and mail boxes sit outside any form and send on Enter; a search or filter box only looks something up.
-      const search = target.type === 'search' || target.role === 'searchbox' || target.role === 'combobox';
+      const searchBox = target.type === 'search' || target.role === 'searchbox';
+      const search = searchBox || target.role === 'combobox';
+      // In a form, only a search that opens an address passes. A combobox there may be a mail's "To", so its form must say it is a search.
+      const lookup = target.lookup && (searchBox || (search && target.searchForm)) && !consequential(target.submits || '');
+      if ((target.inForm && !lookup) || pressing(target)) return `press Enter on ${named(target)}, which may send the form`;
       if (target.editable && !search) return `press Enter in the box${target.name ? ` "${clip(target.name)}"` : ''}, which may send it`;
       return null;
     }

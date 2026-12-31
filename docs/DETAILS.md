@@ -50,7 +50,8 @@ Everything the front page leaves out: the side panel, what asks first, the confi
   - clicks, drags, or presses Enter or Space on a control that buys, pays, sends, posts, shares, replies,
     deletes, submits, withdraws, signs, agrees, accepts, approves, confirms, or gives another app access
     (Authorize, Allow, Grant), or that cancels a subscription, order or booking;
-  - presses Enter in a form, or in a box outside a form that may send what is in it (a chat or mail box);
+  - presses Enter in a form, or in a box outside a form that may send what is in it (a chat or mail box).
+    A search box does not ask, unless its form sends by POST, is run by the page's script or has a button that does one of the things above;
   - runs page code (always, showing the start of the code);
   - gives a page a file from this computer (always, showing the whole file name);
   - opens an address on this computer or your local network (once per agent and site for the session).

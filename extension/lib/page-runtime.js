@@ -2,7 +2,7 @@
 // Refs map to elements through WeakRefs, so a ref dies with its element instead of leaking it.
 (() => {
   // Bump V when the runtime gains a function, so a page injected by an older copy gets the new one.
-  const V = 11;
+  const V = 12;
   if (window.__octopus?.V === V) return;
 
   const byId = new Map();
@@ -377,6 +377,12 @@
   const TEXT_INPUTS = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
   const editable = e => e.isContentEditable || e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && TEXT_INPUTS.has(e.type));
 
+  // Enter in this form only opens an address: it says GET or names a page (a form run by script does neither), and so does
+  // the button Enter would press. Attributes, because a field called "method" hides form.method.
+  const buttonOf = form => [...form.getRootNode().querySelectorAll('button, input')].find(b => b.form === form && (b.type === 'submit' || b.type === 'image'));
+  const opensAddress = (form, button) => (form.hasAttribute('method') || form.hasAttribute('action'))
+    && [form.getAttribute('method'), button?.getAttribute('formmethod')].every(m => !m || m.toLowerCase() === 'get');
+
   // With no ref it describes the focused element (what a key press would hit), into open shadow roots.
   function info({ ref }) {
     let e = ref ? el(ref) : document.activeElement;
@@ -384,7 +390,9 @@
     if (!e) return null;
     if (!ref && (e.tagName === 'IFRAME' || e.tagName === 'FRAME')) return { frameIndex: frameIndexOf(e) };
     const form = e.form || e.closest('form');
+    const button = form && buttonOf(form);
     return { name: nameOf(e), role: roleOf(e), tag: e.tagName, type: e.type || '', inForm: !!form,
+      lookup: !!form && opensAddress(form, button), searchForm: !!form?.closest('search, [role="search"]'), submits: button ? nameOf(button) : '',
       editable: editable(e), multiLine: e.tagName === 'TEXTAREA' || e.isContentEditable };
   }
 

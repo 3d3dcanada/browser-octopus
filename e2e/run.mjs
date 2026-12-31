@@ -204,6 +204,13 @@ const server = createServer((req, res) => {
   // A page that gives another app access, and an everyday button beside it.
   if (req.url === '/consent') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Consent</title>
 <p>Photo app wants to see your files</p><button onclick="m.textContent='authorized'">Authorize</button> <button onclick="m.textContent='continued'">Continue</button><p id="m">idle</p>`); }
+  // A plain search form, and forms that only look like one: sent by POST, run by script, and one whose button deletes.
+  if (req.url === '/lookup') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Lookup</title>
+<form action="/two"><input type="search" name="q" aria-label="Plain"><button>Search</button></form>
+<form action="/two" method="post"><input type="search" name="q" aria-label="Posted"><button>Search</button></form>
+<form onsubmit="return false"><input type="search" name="q" aria-label="Scripted"><button>Search</button></form>
+<form action="/two"><input type="search" name="q" aria-label="Switched"><button formmethod="post">Search</button></form>
+<form action="/two"><input type="search" name="q" aria-label="Deleting"><button>Delete all</button></form>`); }
   if (req.url === '/keys') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(KEYS); }
   if (req.url.split('?')[0] === '/two') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Page two</title><h1>Second page</h1>'); }
   res.writeHead(200, { 'content-type': 'text/html' });
@@ -462,6 +469,19 @@ try {
     assert.match(pressed.txt, /New text: "Enter pressed"/, 'key says what appeared');
     const { txt } = await call('javascript', { tabId, code: "return [document.getElementById('name').value, document.getElementById('msg').textContent]" });
     assert.deepEqual(JSON.parse(txt), ['Sam', 'Enter pressed']);
+  });
+  await check('gate: Enter in a plain search form just searches; the same box in a form that sends still asks', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/lookup' })).txt).tabId;
+    const box = async name => (await call('find', { tabId: t, query: name })).txt.match(new RegExp(`"${name}" \\[(ref_\\w+)\\]`))[1];
+    for (const name of ['Posted', 'Scripted', 'Switched', 'Deleting']) {
+      await call('type', { tabId: t, ref: await box(name), text: 'squid' });
+      assert.match((await asked('key', { tabId: t, keys: 'Enter' }, false)).q, /which may send the form/, name);
+    }
+    await call('type', { tabId: t, ref: await box('Plain'), text: 'squid' });
+    await Promise.race([call('key', { tabId: t, keys: 'Enter' }), new Promise((_, no) => setTimeout(no, 8000, new Error('a plain search asked the person')))]);
+    await call('wait', { seconds: 0.5 });
+    assert.match((await call('tabs_list', {})).txt, /\/two\?q=squid/);
+    await call('tab_close', { tabId: t });
   });
   await check('type with clear replaces the old text', async () => {
     await call('type', { tabId, ref: refs.name, text: 'Robin', clear: true });
