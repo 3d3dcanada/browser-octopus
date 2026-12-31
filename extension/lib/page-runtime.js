@@ -203,7 +203,20 @@
     return best;
   }
   // The whole word, then its plural or singular.
-  const holdsWord = (text, term) => fits(text, term) || (term.length > 4 && term.endsWith('s') ? 0.9 * fits(text, term.slice(0, -1)) : 0);
+  const oneWord = (text, term) => fits(text, term) || (term.length > 4 && term.endsWith('s') ? 0.9 * fits(text, term.slice(0, -1)) : 0);
+  // A phrase may have other words in it: "Add 2 mugs to cart".
+  const holdsWord = (text, term) => oneWord(text, term) || (term.includes(' ') && term.split(' ').every(w => fits(text, w) >= 0.85) ? 0.8 : 0);
+  // What stands around a control and belongs to it alone: up to where another of the same name comes in, such as the
+  // next product's own "Add to cart".
+  function around(e) {
+    const name = plain(nameOf(e));
+    let best = '';
+    for (let p = e.parentElement, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++) {
+      if (p.textContent.length > 600 || [...p.querySelectorAll(e.tagName)].some(x => x !== e && plain(nameOf(x)) === name)) break;
+      best = p;
+    }
+    return best ? clean(best.innerText, 600) : '';
+  }
   const KIND_ROLES = { button: ['button', 'menuitem', 'switch', 'tab'], link: ['link', 'menuitem'], box: ['textbox', 'searchbox', 'combobox', 'spinbutton', 'file-input'],
     check: ['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'], choice: ['combobox', 'listbox', 'option', 'menu'], heading: ['heading'], tab: ['tab'] };
 
@@ -225,7 +238,8 @@
     };
     const score = e => {
       const of = parts(e), name = of[0][0];
-      let sum = 0, met = 0;
+      let sum = 0, met = 0, near = '';
+      const missed = [];
       for (const term of terms) {
         let best = 0;
         term.forEach((t, i) => of.forEach(([text, weight]) => {
@@ -233,7 +247,11 @@
           if (h) best = Math.max(best, h * weight * (i ? 0.9 : 1));
         }));
         sum += best;
-        if (best) met++;
+        if (best) met++; else missed.push(term);
+      }
+      if (met && missed.length && interactive(e)) {
+        const by = around(e), text = plain(by);
+        for (const term of missed) if (term.some(t => holdsWord(text, t) >= 0.85)) { met++; sum += 0.5; near = by; }
       }
       const right = !wanted || wanted.includes(roleOf(e)) || (kind === 'button' && e.tagName === 'A' && /\bb(tn|utton)\b/i.test(e.className));
       if (terms.length ? !met : !right) return null;
@@ -243,7 +261,7 @@
       // People say button for a link that looks like one, and the other way round.
       if (wanted) s += right ? 0.25 : /^(button|link)$/.test(kind) && /^(button|link)$/.test(roleOf(e)) ? 0.1 : -0.3;
       else if (interactive(e)) s += kind === 'icon' && !name ? 0.25 : 0.05; // an icon seldom has a name
-      return { s, full: met === terms.length && s >= 0.35 };
+      return { s, near, full: met === terms.length && s >= 0.35 };
     };
     // Where a text holds every word within a sentence or two, or -1.
     const together = t => {
@@ -271,12 +289,12 @@
       return hit;
     };
     walk(document.body);
-    const line = e => {
-      const l = describe(e) + (interactive(e) ? '' : ` [${refFor(e)}]`);
+    const line = (e, near) => {
+      const l = describe(e) + (interactive(e) ? '' : ` [${refFor(e)}]`) + (near ? ` beside="${clean(near, 60).replace(/"/g, "'")}"` : '');
       const look = !nameOf(e) && clean([e.id, typeof e.className === 'string' ? e.className : '', e.querySelector('svg, i, use')?.getAttribute('class')].filter(Boolean).join(' '), 40);
       return look ? `${l} looks="${look}"` : l; // a control with no name of its own
     };
-    const best = k => hits.filter(([g]) => g.full === k).sort((a, b) => b[0].s - a[0].s).slice(0, 30).map(([g, e]) => [g.s, line(e)]);
+    const best = k => hits.filter(([g]) => g.full === k).sort((a, b) => b[0].s - a[0].s).slice(0, 30).map(([g, e]) => [g.s, line(e, g.near)]);
     out.full = best(true);
     if (!out.full.length && !out.texts.length) out.near = best(false);
     return out;

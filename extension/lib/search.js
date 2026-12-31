@@ -20,6 +20,7 @@ const SAME = [
   ['log out', 'logout', 'sign out', 'signout', 'log off', 'deconnexion'],
   ['sign up', 'signup', 'register', 'create account', 'create an account', 'join', 'inscription'],
   ['cart', 'shopping cart', 'basket', 'shopping basket', 'shopping bag', 'bag', 'trolley', 'panier'],
+  ['add to cart', 'add to basket', 'add to bag', 'put in basket', 'put in cart', 'put in bag', 'ajouter au panier', 'in den warenkorb', 'anadir al carrito', 'aggiungi al carrello'],
   ['checkout', 'check out'],
   ['search', 'find', 'look up', 'query', 'rechercher', 'recherche', 'magnifier'],
   ['next', 'next page', 'more', 'older', 'load more', 'show more', 'suivant'],

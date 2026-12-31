@@ -228,6 +228,7 @@ cv.onclick = e => { m.textContent = 'drawn ' + e.isTrusted; };</script>`); }
 <nav><a href="/two">login</a> <a href="/two"><svg class="icon-cart" width="20" height="20"><rect width="20" height="20"/></svg></a> <a href="/two?a=1">Résumés</a></nav>
 <p>You can log in to see your searches in a box.</p><form action="/find"><input name="q"></form><h2>Reproduction</h2><h2>Diet</h2>
 <button aria-label="Dismiss">×</button><button>Add to basket</button><a href="/two?p=2">More</a>
+<div><div><h3>Teal Mug</h3><p>$18</p><button>Put in cart</button></div><div><h3>Grumpy Mug</h3><p>$21</p><button>Put in cart</button></div></div>
 <iframe src="/words-frame" title="Inner" style="width:300px;height:80px"></iframe>`); }
   if (req.url === '/words-frame') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><button>Track parcel</button>'); }
   // Words that come and go, on the page and on the page after it.
@@ -541,6 +542,9 @@ try {
     assert.match(await first('heading about reproduction'), /^heading "Reproduction"/);
     assert.match(await first('resume'), /^link "Résumés"/);
     assert.match(await first('track parcel button'), /^button "Track parcel" \[ref_f\d+_/);
+    // Two buttons of the same name: the one whose card holds the other words.
+    assert.match(await first('grumpy mug add to cart'), /^button "Put in cart" \[ref_\w+\] beside="Grumpy Mug \$21/);
+    assert.match((await call('find', { tabId: t, query: 'login link, search box' })).txt, /^login link:\nlink "login"[\s\S]*\n\nsearch box:\ntextbox/);
     const near = (await call('find', { tabId: t, query: 'track invoice' })).txt;
     assert.match(near, /^Nothing holds all of "track invoice"\. Closest:\nbutton "Track parcel"/);
     assert.match((await call('find', { tabId: t, query: 'zeppelin' })).txt, /^Nothing on the page matches "zeppelin"/);

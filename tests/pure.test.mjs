@@ -484,3 +484,9 @@ test('frame maps: a turned, scaled and zoomed chain of frames, from quads the br
   assert.throws(() => quadMap([0, 0, 100, 0, 90, 80, 0, 100], 100, 100), /turned in depth/);
   assert.throws(() => quadMap([0, 0, 100, 0, 100, 100, 0, 100], 0, 100), /no size/);
 });
+
+test('add to cart is one idea, whatever the shop calls it', () => {
+  const q = parseQuery('grumpy mug add to cart');
+  assert.equal(q.terms.length, 3);
+  assert.ok(q.terms[2].includes('put in basket'));
+});

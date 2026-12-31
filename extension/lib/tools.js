@@ -748,11 +748,15 @@ const TOOLS = {
 
   async find({ tabId, query }, ctx) {
     await scopedTab(tabId, ctx);
-    const q = parseQuery(query);
-    if (!q.words.length) throw new Error('Say what to look for');
-    const none = { full: [], near: [], texts: [] };
-    const found = await Promise.all([page(tabId, 'find', q), ...(await readableFrames(tabId)).map(f => page(tabId, 'find', q, f.frameId).catch(() => none))]);
-    return text(searchAnswer(query, found, q.kind));
+    // "the search box, the cart" is two searches in one call.
+    const asked = String(query ?? '').split(/[,;\n]+/).map(s => s.trim()).filter(s => parseQuery(s).words.length).slice(0, 6);
+    if (!asked.length) throw new Error('Say what to look for');
+    const none = { full: [], near: [], texts: [] }, frames = await readableFrames(tabId);
+    const answers = await Promise.all(asked.map(async one => {
+      const q = parseQuery(one);
+      return searchAnswer(one, await Promise.all([page(tabId, 'find', q), ...frames.map(f => page(tabId, 'find', q, f.frameId).catch(() => none))]), q.kind);
+    }));
+    return text(answers.length === 1 ? answers[0] : answers.map((a, i) => `${asked[i]}:\n${a}`).join('\n\n'));
   },
 
   async get_page_text({ tabId, max_chars }, ctx) {

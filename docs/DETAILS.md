@@ -169,7 +169,9 @@ say only that it refuses `localhost` and names without a dot, not private networ
   download started some other way in that time is reported too.
 - **`drag`.** It uses the browser's drag-and-drop interception, which the DevTools protocol marks
   experimental.
-- **`find`.** It looks at names, labels, hints, link addresses and the names of pictures, and puts the best fit first. It does not
+- **`find`.** It looks at names, labels, hints, link addresses and the names of pictures, and puts the best fit first. Of several
+  buttons with the same name it takes the one whose own card holds the other words ("grumpy mug add to cart"), and commas ask for
+  up to six things in one call. It does not
   look at the pictures themselves, so an icon whose code says nothing about it is not found.
 - **`wait`.** With `text` or `gone` it looks at the page again and again until the words show up or go away, 30 seconds unless told
   otherwise and at most 120.

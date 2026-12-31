@@ -47,7 +47,7 @@
   },
   {
     "name": "find",
-    "description": "Find controls, headings and text by plain words, best match first, and return their refs. Say it as a person would: \"login link\", \"search box\", \"add to cart\". Shorter and faster than reading the whole page.",
+    "description": "Find controls, headings and text by plain words, best match first, and return their refs. Say it as a person would: \"login link\", \"search box\", \"add to cart\", \"grumpy mug add to cart\" for the button in that product's card. Commas ask for several things at once. Shorter and faster than reading the whole page.",
     "inputSchema": {
       "type": "object",
       "properties": { "tabId": { "type": "integer" }, "query": { "type": "string" } },
