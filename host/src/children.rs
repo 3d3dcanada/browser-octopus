@@ -337,6 +337,7 @@ impl Children {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
     #[test]
@@ -369,6 +370,7 @@ mod tests {
 
     /// A fake MCP server that calls itself Scrapling, lists a plain and three stealth tools, and writes
     /// every call it gets to `log`.
+    #[cfg(unix)]
     fn fake(dir: &std::path::Path) -> (Value, std::path::PathBuf) {
         let log = dir.join("calls.log");
         let script = format!(
@@ -386,6 +388,7 @@ done"#,
     }
 
     #[test]
+    #[cfg(unix)] // its stand-in server is a shell script
     fn a_server_that_says_it_is_scrapling_gets_the_allowlist_and_the_pins() {
         let _g = paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("octopus-kids-{}", std::process::id()));
@@ -435,6 +438,7 @@ done"#,
     }
 
     #[test]
+    #[cfg(unix)] // its stand-in server is a shell script
     fn a_private_url_is_refused_before_scrapling_is_started() {
         let _g = paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("octopus-kids-priv-{}", std::process::id()));

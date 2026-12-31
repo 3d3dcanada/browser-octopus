@@ -1,5 +1,5 @@
-//! `install` registers the companion with each Chromium browser found for this user (Linux and macOS).
-//! Windows needs registry keys and is not covered yet.
+//! `install` registers the companion with the Chromium browsers of this user: a file in each browser's folder on
+//! Linux and macOS; on Windows one file, and a key in the user's part of the registry that names it for each browser.
 
 use crate::paths;
 use serde_json::json;
@@ -10,8 +10,33 @@ pub const HOST_NAME: &str = "ca.3d3d.browser_octopus";
 /// Fixed by the `key` in extension/manifest.json, so an unpacked copy always has this ID.
 pub const EXTENSION_ID: &str = "ghkjdjgiokiaiofenmfalckakjnbiapc";
 
+/// Where each browser on Windows looks for programs it may start (HKEY_CURRENT_USER, so no administrator is needed).
+/// Written for all of them: a key for a browser that is not there does nothing, and some look under Chrome's as well.
+const REGISTRY: [(&str, &str); 5] = [
+    ("Brave", r"Software\BraveSoftware\Brave-Browser"),
+    ("Chrome", r"Software\Google\Chrome"),
+    ("Chromium", r"Software\Chromium"),
+    ("Edge", r"Software\Microsoft\Edge"),
+    ("Vivaldi", r"Software\Vivaldi"),
+];
+
+fn registry_key(browser: &str) -> String {
+    format!(r"HKCU\{browser}\NativeMessagingHosts\{HOST_NAME}")
+}
+
+fn reg(args: &[&str]) -> Result<(), String> {
+    let o = std::process::Command::new("reg")
+        .args(args)
+        .output()
+        .map_err(|e| format!("cannot start reg.exe: {e}"))?;
+    if o.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+}
+
 fn browser_dirs() -> Vec<(&'static str, PathBuf)> {
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let home = paths::home();
     if cfg!(target_os = "macos") {
         let s = home.join("Library/Application Support");
         vec![
@@ -57,12 +82,12 @@ pub fn install(
     let exe = if copy {
         let bin = paths::user_bin();
         fs::create_dir_all(&bin).map_err(|e| format!("cannot create {}: {e}", bin.display()))?;
-        let dest = bin.join("browser-octopus");
+        let dest = bin.join(format!("browser-octopus{}", std::env::consts::EXE_SUFFIX));
         if me.canonicalize().ok() != dest.canonicalize().ok() {
             // Copy beside, then rename, so a running copy is never half-written.
             let tmp = bin.join(".browser-octopus.new");
             fs::copy(&me, &tmp).map_err(|e| format!("cannot copy to {}: {e}", tmp.display()))?;
-            fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+            replace(&tmp, &dest)?;
         }
         dest
     } else {
@@ -71,6 +96,21 @@ pub fn install(
     let mut ids = vec![EXTENSION_ID.to_string()];
     ids.extend(extra_ids.iter().cloned());
     let body = serde_json::to_string_pretty(&manifest(&exe, &ids)).unwrap();
+    let mut done = vec![format!("Companion: {}", exe.display())];
+    if cfg!(windows) && browser_dir.is_none() {
+        let dir = paths::state_dir();
+        fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        let f = dir.join(format!("{HOST_NAME}.json"));
+        fs::write(&f, &body).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+        let file = f.display().to_string();
+        for (name, browser) in REGISTRY {
+            let key = registry_key(browser);
+            reg(&["add", &key, "/ve", "/t", "REG_SZ", "/d", &file, "/f"])
+                .map_err(|e| format!("{name}: {e}"))?;
+            done.push(format!("{name}: {key}"));
+        }
+        return Ok(done);
+    }
     let targets: Vec<(String, PathBuf)> = match browser_dir {
         Some(d) => vec![("given folder".into(), d)],
         None => browser_dirs()
@@ -82,7 +122,6 @@ pub fn install(
     if targets.is_empty() {
         return Err("No Chromium browser profile found (Brave, Chrome, Chromium, Edge, Vivaldi). Open the browser once, then run install again.".into());
     }
-    let mut done = vec![format!("Companion: {}", exe.display())];
     for (name, dir) in targets {
         let d = dir.join("NativeMessagingHosts");
         fs::create_dir_all(&d).map_err(|e| format!("{name}: {e}"))?;
@@ -93,7 +132,38 @@ pub fn install(
     Ok(done)
 }
 
+/// Puts the new program in the old one's place. Windows does not replace a program that is running, but lets it be
+/// renamed: the old one steps aside and is deleted by a later install, once nothing runs it.
+fn replace(new: &Path, dest: &Path) -> Result<(), String> {
+    if cfg!(windows) {
+        let bin = dest.parent().unwrap_or(Path::new("."));
+        for f in fs::read_dir(bin).into_iter().flatten().flatten() {
+            if f.file_name()
+                .to_string_lossy()
+                .starts_with(".browser-octopus.old-")
+            {
+                let _ = fs::remove_file(f.path());
+            }
+        }
+        if dest.exists() {
+            let aside = bin.join(format!(".browser-octopus.old-{}", std::process::id()));
+            fs::rename(dest, &aside)
+                .map_err(|e| format!("cannot replace {}: {e}", dest.display()))?;
+        }
+    }
+    fs::rename(new, dest).map_err(|e| format!("cannot write {}: {e}", dest.display()))
+}
+
 pub fn uninstall() -> Vec<String> {
+    if cfg!(windows) {
+        let _ = fs::remove_file(paths::state_dir().join(format!("{HOST_NAME}.json")));
+        return REGISTRY
+            .iter()
+            .map(|(n, b)| (n, registry_key(b)))
+            .filter(|(_, k)| reg(&["delete", k, "/f"]).is_ok())
+            .map(|(n, k)| format!("{n}: removed {k}"))
+            .collect();
+    }
     browser_dirs()
         .into_iter()
         .filter_map(|(n, d)| {

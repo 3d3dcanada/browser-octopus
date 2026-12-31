@@ -1,10 +1,9 @@
 //! MCP server mode (`browser-octopus mcp`): what Claude Code, Codex, Goose or Octopus start.
 //! JSON-RPC over stdio; each tool call goes over the host's socket to the browser.
 
-use crate::paths;
+use crate::{paths, sys};
 use serde_json::{json, Value};
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
+use std::io::{self, BufRead, BufReader, Write};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -38,19 +37,13 @@ fn not_connected(e: &io::Error) -> Value {
 /// process id is used again.
 fn session() -> &'static str {
     static ID: OnceLock<String> = OnceLock::new();
-    ID.get_or_init(|| {
-        let mut b = [0u8; 8];
-        match std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)) {
-            Ok(()) => b.iter().map(|x| format!("{x:02x}")).collect(),
-            Err(_) => format!("pid{}", std::process::id()),
-        }
-    })
+    ID.get_or_init(|| sys::random_hex(8).unwrap_or_else(|_| format!("pid{}", std::process::id())))
 }
 
 /// The folder the session works in, which names its tab group for the person ("Octopus · website").
 fn place() -> Option<String> {
     let dir = std::env::current_dir().ok()?;
-    if std::env::var_os("HOME").is_some_and(|h| dir == std::path::Path::new(&h)) {
+    if dir == paths::home() {
         return Some("home".into());
     }
     Some(dir.file_name()?.to_string_lossy().into_owned())
@@ -62,7 +55,7 @@ fn goodbye() {
     if sock.parent().and_then(paths::socket_dir_problem).is_some() {
         return;
     }
-    if let Ok(mut s) = UnixStream::connect(&sock) {
+    if let Ok(mut s) = sys::connect(&sock) {
         let _ = s.write_all(format!("{}\n", json!({ "bye": session() })).as_bytes());
     }
 }
@@ -74,7 +67,7 @@ pub fn call(tool: &str, args: Value, client: &str) -> Value {
     if let Some(why) = sock.parent().and_then(paths::socket_dir_problem) {
         return not_connected(&io::Error::other(why));
     }
-    let mut s = match UnixStream::connect(&sock) {
+    let mut s = match sys::connect(&sock) {
         Ok(s) => s,
         Err(e) => return not_connected(&e),
     };

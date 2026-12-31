@@ -16,9 +16,9 @@ mod paths;
 mod pdf;
 mod save;
 mod scrapling;
+mod sys;
 
 use std::io::{self, BufRead, Write};
-use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -134,7 +134,7 @@ fn main() -> ExitCode {
 
 /// None when no browser is connected; Some(None) when it runs an extension that does not say its version.
 fn extension_version(sock: &std::path::Path) -> Option<Option<String>> {
-    let mut s = UnixStream::connect(sock).ok()?;
+    let mut s = sys::connect(sock).ok()?;
     let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(3)));
     let mut line = String::new();
     let _ = s

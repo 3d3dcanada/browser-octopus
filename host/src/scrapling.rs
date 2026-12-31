@@ -45,9 +45,10 @@ pub fn by_info(server_name: Option<&str>) -> bool {
 
 /// Where `scrapling` is on the companion's PATH, if anywhere.
 pub fn installed() -> Option<PathBuf> {
-    std::env::split_paths(&crate::paths::child_path())
-        .map(|d| d.join("scrapling"))
-        .find(|p| p.is_file())
+    crate::paths::find_program(
+        "scrapling",
+        std::env::split_paths(&crate::paths::child_path()),
+    )
 }
 
 /// The plain tools of a Scrapling tools/list, each with only the kept arguments and a plain description.

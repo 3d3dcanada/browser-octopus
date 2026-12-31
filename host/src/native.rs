@@ -3,13 +3,11 @@
 //! can drive the browser, and it runs the user's own signed-in `claude` for the Claude lane.
 
 use crate::children::Children;
-use crate::{frame, paths, pdf, save};
+use crate::{frame, paths, pdf, save, sys};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
@@ -159,10 +157,10 @@ impl Host {
                 let run = msg.get("run_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let pid = self.runs.lock().unwrap().get(&run).map(|c| c.id());
                 if let Some(pid) = pid {
-                    let _ = Command::new("kill").args(["-INT", &pid.to_string()]).status();
+                    let asked = sys::interrupt(pid);
                     let me = self.clone();
                     thread::spawn(move || {
-                        thread::sleep(std::time::Duration::from_secs(5));
+                        thread::sleep(Duration::from_secs(if asked { 5 } else { 0 }));
                         if let Some(c) = me.runs.lock().unwrap().get_mut(&run) {
                             if c.id() == pid {
                                 let _ = c.kill();
@@ -372,9 +370,7 @@ fn self_exe() -> PathBuf {
 /// The action log is private to this user: folder 0700 and file 0600, also when they already exist.
 fn write_log(entry: Value) {
     let dir = paths::state_dir();
-    if paths::private_dir(&dir).is_err()
-        || fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).is_err()
-    {
+    if sys::make_private_dir(&dir).is_err() || sys::close_to_others(&dir, 0o700).is_err() {
         return;
     }
     let p = dir.join("actions.jsonl");
@@ -384,36 +380,31 @@ fn write_log(entry: Value) {
     {
         let _ = fs::rename(&p, dir.join("actions.1.jsonl"));
     }
-    if let Ok(mut f) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(&p)
-    {
-        let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
+    if let Ok(mut f) = sys::private_file().create(true).append(true).open(&p) {
+        let _ = sys::close_to_others(&p, 0o600);
         let _ = writeln!(f, "{entry}");
     }
 }
 
 /// Binds the socket. A live socket means another browser already runs a host: that one keeps it.
-fn bind(path: &Path) -> Option<UnixListener> {
+fn bind(path: &Path) -> Option<sys::Listener> {
     if let Some(dir) = path.parent() {
-        paths::private_dir(&dir.to_path_buf()).ok()?;
+        sys::make_private_dir(dir).ok()?;
         if let Some(why) = paths::socket_dir_problem(dir) {
             eprintln!("browser-octopus: {why}");
             return None;
         }
     }
     if path.exists() {
-        if UnixStream::connect(path).is_ok() {
+        if sys::connect(path).is_ok() {
             return None;
         }
         let _ = fs::remove_file(path);
     }
-    UnixListener::bind(path).ok()
+    sys::Listener::bind(path).ok()
 }
 
-fn serve_client(host: Arc<Host>, stream: UnixStream) {
+fn serve_client(host: Arc<Host>, stream: sys::Stream) {
     let mut w = match stream.try_clone() {
         Ok(w) => w,
         Err(_) => return,
@@ -502,11 +493,14 @@ pub fn run(input: impl Read, out: Box<dyn Write + Send>) -> io::Result<()> {
     });
     if let Some(l) = listener {
         let h = host.clone();
-        thread::spawn(move || {
-            for s in l.incoming().flatten() {
-                let h = h.clone();
-                thread::spawn(move || serve_client(h, s));
-            }
+        thread::spawn(move || loop {
+            let Ok(mut s) = l.accept() else { continue };
+            let (h, known) = (h.clone(), l.check());
+            thread::spawn(move || {
+                if known(&mut s) {
+                    serve_client(h, s)
+                }
+            });
         });
     }
     let mut input = input;
@@ -598,7 +592,9 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn the_action_log_is_private_even_when_it_was_not() {
+        use std::os::unix::fs::PermissionsExt;
         let _g = crate::paths::ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -687,7 +683,7 @@ mod tests {
         let sock =
             std::env::temp_dir().join(format!("octopus-relay-{}/host.sock", std::process::id()));
         std::env::set_var("BROWSER_OCTOPUS_SOCKET", &sock);
-        let (browser, host_end) = UnixStream::pair().unwrap();
+        let (browser, host_end) = sys::pair();
         let host_out = host_end.try_clone().unwrap();
         let h = thread::spawn(move || run(host_end, Box::new(host_out)));
         // Fake browser: answer the first tool_call it sees.

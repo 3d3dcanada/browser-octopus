@@ -1,19 +1,20 @@
 name: Checks
 on:
-  push: { branches: [main] }
+  push: { branches: [main, windows] }
   pull_request:
 permissions:
   contents: read
 jobs:
   test:
     strategy:
-      matrix: { os: [ubuntu-latest, macos-latest] }
+      matrix: { os: [ubuntu-latest, macos-latest, windows-latest] }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - name: PDF reader
+        if: runner.os != 'Windows'
         run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q && sudo apt-get install -yq poppler-utils; else brew install poppler; fi
       - run: npm test
       - run: cargo fmt --check
@@ -22,3 +23,21 @@ jobs:
         working-directory: host
       - run: cargo test --locked
         working-directory: host
+  # The extension, the companion and an agent together, in a real browser on Windows.
+  windows-browser:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: cargo build --locked
+        working-directory: host
+      - name: Chromium
+        shell: bash
+        run: echo "CHROMIUM=$(npx --yes @puppeteer/browsers install chromium@latest --format '{{path}}' | tail -1)" >> "$GITHUB_ENV"
+      - shell: bash
+        run: node e2e/run.mjs --behind --browser "$CHROMIUM"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: windows-e2e, path: e2e/out, retention-days: 3 }

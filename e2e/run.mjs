@@ -15,7 +15,8 @@ import assert from 'node:assert/strict';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const browserBin = process.argv.includes('--browser') ? process.argv[process.argv.indexOf('--browser') + 1] : 'brave-browser';
-const host = join(root, 'host/target/debug/browser-octopus');
+const win = process.platform === 'win32';
+const host = join(root, `host/target/debug/browser-octopus${win ? '.exe' : ''}`);
 const out = join(root, 'e2e/out');
 mkdirSync(out, { recursive: true });
 if (process.env.DISPLAY === ':0' || process.env.DISPLAY === ':1') {
@@ -251,7 +252,9 @@ const site = `http://127.0.0.1:${server.address().port}`;
 const browserDefault = { 'brave-browser': 'BraveSoftware/Brave-Browser', chromium: 'chromium', 'google-chrome': 'google-chrome' }[browserBin] || 'chromium';
 const saves = join(tmp, 'saves');
 writeFileSync(env.BROWSER_OCTOPUS_CONFIG, JSON.stringify({ saveFolder: saves, mcpServers: { self: { command: host, args: ['mcp'], env: { BROWSER_OCTOPUS_SOCKET: env.BROWSER_OCTOPUS_SOCKET } } } }));
-execFileSync(host, ['install', '--browser-dir', join(env.XDG_CONFIG_HOME, browserDefault), '--no-copy'], { env });
+// On Windows browsers look in the registry, so there it is the real place: for throwaway machines such as GitHub's.
+if (win && !process.env.CI) throw new Error('On Windows this changes the registry keys of your own browsers. Set CI=1 if that is fine.');
+execFileSync(host, ['install', ...(win ? [] : ['--browser-dir', join(env.XDG_CONFIG_HOME, browserDefault)]), '--no-copy'], { env });
 const ext = join(root, 'extension');
 const browser = spawn(browserBin, [
   '--headless=new', `--user-data-dir=${profile}`, `--load-extension=${ext}`, `--disable-extensions-except=${ext}`,
@@ -264,6 +267,7 @@ browser.stderr.on('data', d => { browserErr += d; });
 // waited for, before its profile folder is removed.
 const cleanup = async () => {
   const gone = new Promise(r => (browser.exitCode !== null ? r() : browser.once('exit', r)));
+  if (win) try { execFileSync('taskkill', ['/pid', String(browser.pid), '/t', '/f'], { stdio: 'ignore' }); } catch {}
   try { process.kill(-browser.pid, 'SIGTERM'); } catch {}
   await Promise.race([gone, new Promise(r => setTimeout(r, 5000))]);
   try { process.kill(-browser.pid, 'SIGKILL'); } catch {}
@@ -271,7 +275,7 @@ const cleanup = async () => {
   server.close();
   crossServer.close();
   busyServer.close();
-  if (!process.argv.includes('--keep')) rmSync(tmp, { recursive: true, force: true });
+  if (!process.argv.includes('--keep')) rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 };
 
 for (let i = 0; i < 150 && !existsSync(env.BROWSER_OCTOPUS_SOCKET); i++) await new Promise(r => setTimeout(r, 200));
@@ -1799,7 +1803,7 @@ try {
   });
 
   // ---------- Scrapling: the plain reader for public pages ----------
-  const hasScrapling = execFileSync('sh', ['-c', 'command -v scrapling || true'], { env: { ...env, PATH: `${env.PATH}:${process.env.HOME}/.local/bin` } }).toString().trim();
+  const hasScrapling = !win && execFileSync('sh', ['-c', 'command -v scrapling || true'], { env: { ...env, PATH: `${env.PATH}:${process.env.HOME}/.local/bin` } }).toString().trim();
   const readTools = () => turns[0].tools.map(t => t.function.name);
   await check('reader: the panel agent gets the plain reader instead of fetch_url, reads example.com, and no tab opens', async () => {
     assert.ok(hasScrapling, 'scrapling is not installed here');

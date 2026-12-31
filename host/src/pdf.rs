@@ -2,9 +2,8 @@
 //! extension hands the file's bytes over and `pdftotext` (poppler-utils), when installed, reads them.
 
 use crate::paths;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -38,10 +37,9 @@ pub fn text(bytes: &[u8]) -> Result<String, String> {
     // The text comes back on standard output ("-"), so no output file sits under a guessable name.
     let input = scratch("pdf");
     let _clean = Cleanup(vec![input.clone()]);
-    OpenOptions::new()
+    crate::sys::private_file()
         .write(true)
         .create_new(true)
-        .mode(0o600)
         .open(&input)
         .and_then(|mut f| f.write_all(bytes))
         .map_err(|e| format!("cannot write a scratch file: {e}"))?;
