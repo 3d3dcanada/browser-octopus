@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Browser Octopus: allow this?</title>
+  <link rel="stylesheet" href="../sidepanel/panel.css">
+  <link rel="stylesheet" href="confirm.css">
+</head>
+<body>
+  <main role="alertdialog" aria-labelledby="askTitle" aria-describedby="what">
+    <div class="head"><img src="../icons/icon.svg" alt="" width="20" height="20"><h1 id="askTitle">Allow this?</h1></div>
+    <p id="what">Loading the question…</p>
+    <p id="left" class="note"></p>
+    <div class="row end"><button id="no" class="quiet" disabled>No</button><button id="yes" class="yes" disabled>Yes, do it</button></div>
+  </main>
+  <script type="module" src="confirm.js"></script>
+</body>
+</html>

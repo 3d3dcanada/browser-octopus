@@ -1,0 +1,4 @@
+node_modules/
+host/target/
+*.pem
+e2e/out/

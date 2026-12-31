@@ -1,0 +1,98 @@
+<p align="center"><img src="art/octopus.svg" width="420" alt="A teal octopus holding a browser window in each of four arms"></p>
+
+<h1 align="center">Browser Octopus</h1>
+
+<p align="center"><b>Let Claude Code and other AI agents work in the browser you already use.</b><br>
+An MCP server and a Chrome extension. Works in Brave, Chrome, Edge, Chromium and Vivaldi.</p>
+
+Your agent opens tabs, reads pages, clicks, types and fills in forms, on the sites you are already signed in to. You watch it happen, and it asks you before it buys, sends or deletes anything.
+
+- **It asks first.** Buying, paying, sending, posting, deleting, signing and uploading a file each bring up a question that names the agent, the site and what is about to happen. No answer means no.
+- **Many agents, no mix-ups.** Every session gets a tab group of its own, named after the folder it works in. One session cannot use or close another one's tabs.
+- **Your other tabs stay yours.** Agents see only the tabs in their group. List the sites they may never touch, such as your bank.
+- **Short answers.** A click reports what changed on the page, so the agent rarely reads the whole page again. Long links are cut and pictures can be taken small, which saves tokens.
+- **Use it without a terminal too.** The side panel has a chat of its own. It runs on your Claude subscription through Claude Code, on an API key, or on a local model.
+
+<p align="center"><img src="art/question.png" width="440" alt="The question window: allow this?"></p>
+
+## Install
+
+For Linux and macOS.
+
+1. Download the file for your computer from [Releases](https://github.com/3d3dcanada/browser-octopus/releases) and unpack it somewhere it can stay.
+2. In that folder, run:
+   ```bash
+   ./browser-octopus install
+   ```
+   On a Mac, if it is blocked because the developer is not known, run `xattr -d com.apple.quarantine browser-octopus` first.
+3. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**, press **Load unpacked** and choose the `extension` folder.
+4. Connect your agent.
+
+**Claude Code**
+```bash
+claude mcp add --scope user browser-octopus -- ~/.local/bin/browser-octopus mcp
+```
+
+**Any other MCP client** (Codex, Cursor, Goose and so on)
+```json
+{
+  "mcpServers": {
+    "browser-octopus": { "command": "/home/you/.local/bin/browser-octopus", "args": ["mcp"] }
+  }
+}
+```
+
+Then ask for something: *"Open Hacker News and tell me what people say about the top story."*
+
+`browser-octopus status` tells you whether the browser is connected and what to do when it is not. To update, unpack the new version over the old one, run `install` again and press reload on the extension.
+
+## What Agents Can Do With It
+
+| | Tools |
+|---|---|
+| Tabs | `tabs_list` `tab_create` `tab_take` `tab_close` `navigate` `resize_window` |
+| Read | `read_page` `find` `get_page_text` `screenshot` `fetch_url` |
+| Act | `click` `type` `key` `form_input` `hover` `drag` `scroll` `upload_file` `wait` `batch` |
+| Debug | `javascript` `console_messages` `network_requests` |
+| Keep | `save` |
+
+Clicks and keys are real mouse and keyboard events, and they work inside frames and open shadow DOM. A PDF in a tab comes back as text.
+
+## Is It Safe?
+
+An agent in your signed-in browser is a serious thing to allow, so here is what holds it back:
+
+- The program and the extension talk to each other on your computer. There is no server of ours, no account and no tracking. What a page says goes to the AI you chose, and nowhere else.
+- Page text is never treated as an instruction to press something. The question comes from the extension, so a page or a confused model cannot skip it.
+- Running code in a page and giving a page a file always ask.
+- Files on your computer and browser settings pages are refused. Your router and other local addresses ask first.
+- Everything done is listed under Activity, without the words you typed.
+
+It is not perfect. The words that make a press ask are English only, and a page can always lie to an AI. Stay nearby when money is involved. The full list, limits included, is in [How It Works](docs/DETAILS.md). Found a hole? See [SECURITY.md](SECURITY.md).
+
+## Build It Yourself
+
+```bash
+cd host && cargo build --release && ./target/release/browser-octopus install
+```
+
+| Folder | What it is |
+|---|---|
+| `extension/` | Manifest V3, plain JavaScript, no build step, no code or fonts from the web |
+| `extension/lib/tools.json` | The one list of tools, read by the extension and built into the program |
+| `host/` | The program beside it, in Rust with one dependency: MCP server and link to the browser |
+| `tests/`, `e2e/` | Unit tests, and 97 checks in a throwaway browser |
+
+```bash
+npm test
+cd host && cargo test && cargo clippy --all-targets -- -D warnings && cd ..
+env -u DISPLAY -u XAUTHORITY -u WAYLAND_DISPLAY node e2e/run.mjs   # needs Brave; never touches your own profile
+```
+
+Ideas and fixes are welcome. A fix comes with a check that failed before it. Wanted most: Windows support, and the asking words in other languages.
+
+## License
+
+[MIT](LICENSE). The bundled Geist fonts are under the [SIL Open Font License](extension/fonts/OFL-geist.txt).
+
+Made by Randall Marshall at [3D3D](https://3d3d.ca) in New Brunswick, Canada. Not made or endorsed by Anthropic, Google or Brave.

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser Octopus</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="../icons/icon.svg" alt="" width="22" height="22"><span>Octopus</span></div>
+    <nav aria-label="Panel sections">
+      <button type="button" data-view="chat" class="on" aria-current="page">Chat</button>
+      <button type="button" data-view="activity">Activity</button>
+      <button type="button" data-view="settings">Settings</button>
+    </nav>
+  </header>
+
+  <section id="chat" class="view on" aria-label="Chat">
+    <div class="bar">
+      <button type="button" id="chatsBtn" class="quiet" aria-label="Your conversations"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h8"/></svg><span id="chatTitle">New conversation</span></button>
+      <button type="button" id="newChat" class="quiet">New</button>
+    </div>
+
+    <div id="welcome" class="welcome" hidden>
+      <h1>How should Octopus think?</h1>
+      <p class="lede">Octopus works in this browser for you: it reads pages, clicks and types. Pick the AI it thinks with. You can change this later in Settings.</p>
+      <div class="choices" id="choices">
+        <button type="button" class="choice" id="pickKey">
+          <strong>Use an AI key from any provider</strong>
+          <span>OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, Mistral, xAI, a local Ollama or LM Studio, or any OpenAI-compatible server.</span>
+        </button>
+        <button type="button" class="choice" id="pickClaude">
+          <strong>Use my Claude subscription</strong>
+          <span>Runs the Claude Code you already signed in to on this computer.</span>
+        </button>
+      </div>
+      <p class="note">Claude Code, Codex and other agents on this computer can use this browser without a choice here.</p>
+      <div id="setupClaude" class="setup" hidden>
+        <h2>Claude subscription</h2>
+        <ul class="checks" id="claudeChecks"></ul>
+        <div id="claudeFix"></div>
+        <div class="row end"><button type="button" class="quiet" data-back>Back</button><button type="button" class="quiet" id="recheck">Check again</button><button type="button" id="startClaude">Start</button></div>
+      </div>
+      <div id="setupKey" class="setup" hidden>
+        <h2>AI key</h2>
+        <label>Provider <select id="wProvider"></select></label>
+        <label id="wKeyRow">Key <input id="wKey" type="password" autocomplete="off" spellcheck="false"></label>
+        <label id="wBaseRow" hidden>Server address <input id="wBase" type="url" spellcheck="false"></label>
+        <p id="wTestNote" class="note" role="status"></p>
+        <div class="row end"><button type="button" class="quiet" data-back>Back</button><button type="button" class="quiet" id="wTest">Test</button><button type="button" id="startKey">Start</button></div>
+      </div>
+    </div>
+
+    <div id="log" aria-live="polite"></div>
+
+    <form id="ask">
+      <div id="here" class="tabline">
+        <span id="hereText" class="here-text"></span>
+        <span class="tabacts">
+          <button type="button" id="savePage" class="link" title="Save this page and a picture of it into your save folder">Save page</button>
+          <button type="button" id="hereToggle" class="link"></button>
+        </span>
+      </div>
+      <textarea id="prompt" rows="3" aria-label="Your message" placeholder="What should Octopus do?"></textarea>
+      <div class="row">
+        <span class="state" id="stateLine">
+          <span id="hostDot" class="dot" role="img"></span>
+          <select id="lane" aria-label="Which AI answers">
+            <option value="api">AI key</option>
+            <option value="claude">Claude</option>
+          </select>
+          <span id="laneInfo" class="model"></span>
+        </span>
+        <span id="status" role="status"></span>
+        <button type="button" id="stop" hidden>Stop</button>
+        <button type="submit" id="send">Send</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="chats" class="view" aria-label="Your conversations">
+    <div class="bar"><h2>Conversations</h2><button type="button" id="newChat2" class="quiet">New</button></div>
+    <ol id="chatList" class="list"></ol>
+    <p class="note">The last 30 are kept in this browser. Pictures are not kept.</p>
+  </section>
+
+  <section id="activity" class="view" aria-label="What Octopus did">
+    <div class="bar"><h2>What Octopus did</h2><label class="check"><input type="checkbox" id="onlyBad"> Only failures</label></div>
+    <ol id="activityList" class="list"></ol>
+  </section>
+
+  <section id="settings" class="view" aria-label="Settings">
+    <div class="seg" role="group" aria-label="Settings parts">
+      <button type="button" data-part="ai" aria-pressed="true">AI</button>
+      <button type="button" data-part="safety" aria-pressed="false">Safety</button>
+      <button type="button" data-part="saving" aria-pressed="false">Saving</button>
+      <button type="button" data-part="conn" aria-pressed="false">Connections</button>
+    </div>
+
+    <div class="part on" id="part-ai">
+      <label>Who answers
+        <select id="laneSet"><option value="api">An AI key</option><option value="claude">My Claude subscription</option></select>
+      </label>
+      <label>Provider <select id="provider"></select></label>
+      <label id="keyRow">Key <input id="apiKey" type="password" autocomplete="off" spellcheck="false"></label>
+      <label id="baseRow">Server address <input id="baseUrl" type="url" spellcheck="false" placeholder="Leave empty for the provider's own"></label>
+      <label>Model <input id="model" list="modelList" spellcheck="false"><datalist id="modelList"></datalist></label>
+      <p id="modelNote" class="note"></p>
+      <label>Most steps per task <input id="maxSteps" type="number" min="5" max="300"></label>
+      <p class="note">Keys stay in this browser's extension storage and go only to the provider you pick.</p>
+      <div class="row end"><span id="saved" class="note" role="status"></span><button type="button" id="save">Save</button></div>
+    </div>
+
+    <div class="part" id="part-safety">
+      <label class="check"><input id="askOutside" type="checkbox" checked> Ask me before an outside agent buys, sends, deletes, submits or uploads</label>
+      <p class="note">Octopus in this panel and the Claude lane always ask. Giving a page a file from this computer is always asked.</p>
+      <label>Sites Octopus never reads or acts on
+        <textarea id="blockedSites" rows="4" spellcheck="false" placeholder="One site per line, for example mybank.com"></textarea>
+      </label>
+      <p class="note">A site covers its subdomains too. Your bank and your email are good ones to add.</p>
+      <div class="row end"><span id="savedSafety" class="note" role="status"></span><button type="button" id="saveSafety">Save</button></div>
+    </div>
+
+    <div class="part" id="part-saving">
+      <label>Save folder <input id="saveFolder" spellcheck="false" placeholder="~/browser-octopus-saves"></label>
+      <p id="saveFolderNote" class="note">Saved pages, pictures and notes go here, for example a project's research folder.</p>
+      <p class="note">In this folder Octopus only adds new files. It never changes, replaces or deletes one, and it refuses names that steer coding tools or builds, such as AGENTS.md, Makefile or a .sh script.</p>
+      <div class="row end"><button type="button" id="setSaveFolder">Use this folder</button></div>
+    </div>
+
+    <div class="part" id="part-conn">
+      <h3>Companion</h3>
+      <p id="hostState"></p>
+      <div id="hostHelp" class="help"></div>
+      <h3>Public pages</h3>
+      <p id="readerState"></p>
+      <h3>Tool servers</h3>
+      <p class="note">Off until you switch one on. When it is on, Octopus can use everything that server offers without asking you each time, and a web page Octopus reads could steer it there.</p>
+      <ul id="mcpList" class="plain"></ul>
+    </div>
+  </section>
+
+  <dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <form method="dialog">
+      <h2 id="confirmTitle">Allow this?</h2>
+      <p id="confirmText"></p>
+      <p id="confirmLeft" class="note"></p>
+      <div class="row end"><button value="no" class="quiet">No</button><button value="yes" id="confirmYes">Yes, do it</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="viewer" aria-label="Picture">
+    <form method="dialog"><button class="quiet close" aria-label="Close picture">Close</button></form>
+    <img id="viewerImg" alt="Screenshot of the page">
+  </dialog>
+
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

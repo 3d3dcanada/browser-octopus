@@ -1,0 +1,10 @@
+/* The question window, for when no side panel is open. Same type and colours as the panel's question. */
+body { justify-content: center; }
+main { margin: 0 auto; width: min(100%, 460px); padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--orange); border-radius: 14px; background: var(--surface); }
+.head { display: flex; align-items: center; gap: 10px; }
+h1 { font-size: 17px; font-weight: 650; }
+main p { margin: 0; overflow-wrap: anywhere; }
+#what { font-size: 15px; }
+.row { margin-top: 4px; }
+.yes { background: var(--orange); color: #160700; }
+@media (max-height: 360px) { body { justify-content: flex-start; } main { border-radius: 0; border-width: 0 0 0 0; border-top: 3px solid var(--orange); width: 100%; } }

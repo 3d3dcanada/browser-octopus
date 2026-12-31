@@ -1,0 +1,19 @@
+[package]
+name = "browser-octopus"
+version = "1.0.0"
+edition = "2021"
+description = "Browser Octopus companion: native messaging host, MCP server and Claude Code runner"
+license = "MIT"
+publish = false
+
+[dependencies]
+# JSON is the wire format on every side (native messaging, MCP, Claude Code stream-json).
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"

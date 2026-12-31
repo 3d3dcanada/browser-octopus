@@ -1,0 +1,280 @@
+[
+  {
+    "name": "tabs_list",
+    "description": "List the browser tabs you may use, with their tabId, title, URL and which one is active. Call this first to get a tabId. Only tabs in the Octopus tab groups; tab_create puts new tabs there. Tabs other sessions are using are named apart: leave them alone.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "tab_create",
+    "description": "Open a new tab in your Octopus tab group and return its tabId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "url": { "type": "string", "description": "Page to open. Leave out for a blank tab." } }
+    }
+  },
+  {
+    "name": "tab_take",
+    "description": "Take over a tab another session is using. Only when the person asked for that very tab.",
+    "inputSchema": { "type": "object", "properties": { "tabId": { "type": "integer" } }, "required": ["tabId"] }
+  },
+  {
+    "name": "tab_close",
+    "description": "Close a tab you opened.",
+    "inputSchema": { "type": "object", "properties": { "tabId": { "type": "integer" } }, "required": ["tabId"] }
+  },
+  {
+    "name": "navigate",
+    "description": "Go to a URL in a tab and return when the page can be read; \"loading\" in the result means pictures and the like are still coming. url may also be \"back\", \"forward\" or \"reload\".",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "tabId": { "type": "integer" }, "url": { "type": "string" } },
+      "required": ["tabId", "url"]
+    }
+  },
+  {
+    "name": "read_page",
+    "description": "Read the page as an outline of its elements. Each element you can act on has a ref such as ref_12; pass it to click, type, form_input, scroll or upload_file. filter \"interactive\" lists only things you can click or fill (shorter). ref_id reads only that element and what is inside it, with link addresses in full (elsewhere a long one ends in \"?…\"). Covers open shadow roots and iframes: a frame's content is listed under its iframe line, and its refs work like any other.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "filter": { "type": "string", "enum": ["all", "interactive"] },
+        "ref_id": { "type": "string" },
+        "max_chars": { "type": "integer", "description": "Default 40000." }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "find",
+    "description": "Find controls, headings and plain text that contain all the words given, and return their refs. Shorter and faster than reading the whole page when you know what you want.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "tabId": { "type": "integer" }, "query": { "type": "string" } },
+      "required": ["tabId", "query"]
+    }
+  },
+  {
+    "name": "get_page_text",
+    "description": "Return the readable text of the page (the main article when there is one), then the text of each visible frame. On a tab showing a PDF it returns the PDF's text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "tabId": { "type": "integer" }, "max_chars": { "type": "integer", "description": "Default 50000." } },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "click",
+    "description": "Click an element by ref (preferred) or a point given as [x, y] in screenshot pixels. Uses real mouse events. button: left (default), right or middle. clicks: 2 for a double click. The result says what changed on the page (new text, controls that appeared or went, a dialog, a new page), so a read_page just to check is rarely needed. If the click starts a download, the result names the file and where it was saved.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "ref": { "type": "string" },
+        "coordinate": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+        "button": { "type": "string", "enum": ["left", "right", "middle"] },
+        "clicks": { "type": "integer" }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "type",
+    "description": "Type text. With a ref the element is focused first; without one the text goes where the cursor is. clear: true empties the field first. The result says what changed on the page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "text": { "type": "string" },
+        "ref": { "type": "string" },
+        "clear": { "type": "boolean" }
+      },
+      "required": ["tabId", "text"]
+    }
+  },
+  {
+    "name": "key",
+    "description": "Press keys. Separate presses with spaces; join chords with +. Examples: \"Enter\", \"Tab Tab Enter\", \"ctrl+a Backspace\", \"shift+Tab\", \"Escape\". The result says what changed on the page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "tabId": { "type": "integer" }, "keys": { "type": "string" } },
+      "required": ["tabId", "keys"]
+    }
+  },
+  {
+    "name": "scroll",
+    "description": "Scroll the page up or down (amount in pixels, default 600), or scroll an element into view by ref.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "direction": { "type": "string", "enum": ["up", "down", "left", "right"] },
+        "amount": { "type": "integer" },
+        "ref": { "type": "string" }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "form_input",
+    "description": "Set the value of an input, textarea, select or checkbox by ref, and fire the page's input and change events. For a select give the option text or value; for a checkbox give true or false. The result says what changed on the page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "ref": { "type": "string" },
+        "value": { "type": ["string", "boolean", "number"] }
+      },
+      "required": ["tabId", "ref", "value"]
+    }
+  },
+  {
+    "name": "screenshot",
+    "description": "Take a picture of what the tab shows now. Its pixels match the coordinates click takes. To read small print, give ref (one element) or region (an area) for a larger close-up; the result says how its pixels map back to click coordinates.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "ref": { "type": "string", "description": "Close-up of this element." },
+        "region": { "type": "array", "items": { "type": "number" }, "description": "Close-up of the area [x, y, width, height], in the coordinates of the full screenshot." },
+        "scale": { "type": "number", "description": "0.2 to 1 (default). 0.5 costs about a quarter and still shows the layout. Not for a close-up." }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "hover",
+    "description": "Move the pointer over an element or point without clicking, to open a menu or tooltip that shows on hover. The result lists the controls that appeared.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "ref": { "type": "string" },
+        "coordinate": { "type": "array", "items": { "type": "number" }, "description": "[x, y] in screenshot pixels" }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "drag",
+    "description": "Press on one element or point, move to another and let go: reorder a list, move a slider, drop an item on a target. Give the start as ref or coordinate and the end as to_ref or to_coordinate.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "ref": { "type": "string" },
+        "coordinate": { "type": "array", "items": { "type": "number" }, "description": "[x, y] where the drag starts" },
+        "to_ref": { "type": "string" },
+        "to_coordinate": { "type": "array", "items": { "type": "number" }, "description": "[x, y] where it ends" }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "javascript",
+    "description": "Run JavaScript in the page and return the result as JSON. The code is the body of an async function: use return. Example: return document.title. It runs in the top frame only; reach a same-site frame through its contentDocument. Every call asks the person first and shows them the code, so read with read_page, find, get_page_text or screenshot, and act with click, type and form_input; use this only when those cannot do it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "tabId": { "type": "integer" }, "code": { "type": "string" } },
+      "required": ["tabId", "code"]
+    }
+  },
+  {
+    "name": "console_messages",
+    "description": "Read the page's console messages and errors seen since Octopus first acted on this tab. pattern filters by regular expression. clear: true empties the list after reading.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "pattern": { "type": "string" },
+        "clear": { "type": "boolean" },
+        "limit": { "type": "integer", "description": "Default 100, newest last." }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "network_requests",
+    "description": "List network requests the tab made since Octopus first acted on it: method, URL, status, type. pattern filters URLs by regular expression. clear: true empties the list after reading.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "pattern": { "type": "string" },
+        "clear": { "type": "boolean" },
+        "limit": { "type": "integer", "description": "Default 100, newest last." }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
+    "name": "upload_file",
+    "description": "Put files on a file input (by ref). paths are absolute paths on this computer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "ref": { "type": "string" },
+        "paths": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["tabId", "ref", "paths"]
+    }
+  },
+  {
+    "name": "resize_window",
+    "description": "Resize the window that holds the tab, in pixels.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "tabId": { "type": "integer" }, "width": { "type": "integer" }, "height": { "type": "integer" } },
+      "required": ["tabId", "width", "height"]
+    }
+  },
+  {
+    "name": "wait",
+    "description": "Wait a number of seconds (at most 30) for the page to change.",
+    "inputSchema": { "type": "object", "properties": { "seconds": { "type": "number" } }, "required": ["seconds"] }
+  },
+  {
+    "name": "fetch_url",
+    "description": "Download a public URL without opening a tab (no JavaScript runs, no sign-in) and return its text. Good for APIs, plain pages and files. Addresses on this computer or the local network are refused: open those in a tab.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": { "type": "string" },
+        "max_chars": { "type": "integer", "description": "Default 50000." }
+      },
+      "required": ["url"]
+    }
+  },
+  {
+    "name": "save",
+    "description": "Save into the person's save folder as a new file (they choose the folder in Settings), so the work can be used outside the browser. Give exactly one of: text (the content to write), page (a tabId: the page as Markdown-like text with its address and the date at the top) or screenshot (a tabId: a picture of what the tab shows). name is a file name such as notes.md, never a path; an existing file is never replaced. Returns the full path written.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "File name, for example prices.md. Left out for a page or screenshot, it is made from the page title." },
+        "text": { "type": "string" },
+        "page": { "type": "integer", "description": "tabId of the page to save." },
+        "screenshot": { "type": "integer", "description": "tabId to photograph." }
+      }
+    }
+  },
+  {
+    "name": "batch",
+    "description": "Run several tool calls in order in one go and return every result. Stops at the first error. Example actions: [{\"tool\":\"click\",\"args\":{\"tabId\":5,\"ref\":\"ref_3\"}},{\"tool\":\"type\",\"args\":{\"tabId\":5,\"text\":\"hello\"}}]",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "tool": { "type": "string" }, "args": { "type": "object" } },
+            "required": ["tool"]
+          }
+        }
+      },
+      "required": ["actions"]
+    }
+  }
+]

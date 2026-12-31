@@ -1,0 +1,39 @@
+name: Release
+on:
+  push: { tags: ['v*'] }
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: mac-apple-silicon }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: mac-intel }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+        working-directory: host
+      - name: Pack
+        run: |
+          d=browser-octopus-${GITHUB_REF_NAME#v}-${{ matrix.name }}
+          mkdir "$d"
+          cp host/target/${{ matrix.target }}/release/browser-octopus README.md LICENSE "$d/"
+          cp -R extension "$d/extension"
+          tar -czf "$d.tar.gz" "$d"
+          shasum -a 256 "$d.tar.gz" > "$d.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with: { name: '${{ matrix.name }}', path: 'browser-octopus-*.tar.gz*' }
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: out, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" out/* --title "Browser Octopus ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }
