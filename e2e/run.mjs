@@ -254,7 +254,8 @@ const saves = join(tmp, 'saves');
 writeFileSync(env.BROWSER_OCTOPUS_CONFIG, JSON.stringify({ saveFolder: saves, mcpServers: { self: { command: host, args: ['mcp'], env: { BROWSER_OCTOPUS_SOCKET: env.BROWSER_OCTOPUS_SOCKET } } } }));
 // On Windows browsers look in the registry, so there it is the real place: for throwaway machines such as GitHub's.
 if (win && !process.env.CI) throw new Error('On Windows this changes the registry keys of your own browsers. Set CI=1 if that is fine.');
-execFileSync(host, ['install', ...(win ? [] : ['--browser-dir', join(env.XDG_CONFIG_HOME, browserDefault)]), '--no-copy'], { env });
+// The installed copy is what the browser starts there; elsewhere it is the one just built.
+execFileSync(host, ['install', ...(win ? [] : ['--browser-dir', join(env.XDG_CONFIG_HOME, browserDefault), '--no-copy'])], { env });
 const ext = join(root, 'extension');
 const browser = spawn(browserBin, [
   '--headless=new', `--user-data-dir=${profile}`, `--load-extension=${ext}`, `--disable-extensions-except=${ext}`,

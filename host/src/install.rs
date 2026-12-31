@@ -61,11 +61,21 @@ fn browser_dirs() -> Vec<(&'static str, PathBuf)> {
     }
 }
 
+/// A path as this system writes it: `join(".local/bin")` leaves a slash that Windows' own tools can take for an option.
+fn native(p: &Path) -> String {
+    let s = p.display().to_string();
+    if cfg!(windows) {
+        s.replace('/', "\\")
+    } else {
+        s
+    }
+}
+
 pub fn manifest(exe: &Path, ids: &[String]) -> serde_json::Value {
     json!({
         "name": HOST_NAME,
         "description": "Browser Octopus companion",
-        "path": exe,
+        "path": native(exe),
         "type": "stdio",
         "allowed_origins": ids.iter().map(|i| format!("chrome-extension://{i}/")).collect::<Vec<_>>(),
     })
@@ -96,13 +106,13 @@ pub fn install(
     let mut ids = vec![EXTENSION_ID.to_string()];
     ids.extend(extra_ids.iter().cloned());
     let body = serde_json::to_string_pretty(&manifest(&exe, &ids)).unwrap();
-    let mut done = vec![format!("Companion: {}", exe.display())];
+    let mut done = vec![format!("Companion: {}", native(&exe))];
     if cfg!(windows) && browser_dir.is_none() {
         let dir = paths::state_dir();
         fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let f = dir.join(format!("{HOST_NAME}.json"));
         fs::write(&f, &body).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
-        let file = f.display().to_string();
+        let file = native(&f);
         for (name, browser) in REGISTRY {
             let key = registry_key(browser);
             reg(&["add", &key, "/ve", "/t", "REG_SZ", "/d", &file, "/f"])
