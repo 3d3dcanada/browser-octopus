@@ -280,6 +280,19 @@
     }
   },
   {
+    "name": "record",
+    "description": "Film a tab: call it once to start, do the work, then call it with stop: true. Saves a short video of the page, with a ring where you press, into the person's save folder and returns the full path. At most 2 minutes. For showing the person what was done or how something works; to look at a page yourself, use screenshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tabId": { "type": "integer" },
+        "name": { "type": "string", "description": "File name, for example checkout-test. Left out, it is made from the page title." },
+        "stop": { "type": "boolean", "description": "true finishes the film and saves it." }
+      },
+      "required": ["tabId"]
+    }
+  },
+  {
     "name": "batch",
     "description": "Run several tool calls in order in one go and return every result. Stops at the first error. Example actions: [{\"tool\":\"click\",\"args\":{\"tabId\":5,\"ref\":\"ref_3\"}},{\"tool\":\"type\",\"args\":{\"tabId\":5,\"text\":\"hello\"}}]",
     "inputSchema": {

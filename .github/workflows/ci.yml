@@ -33,6 +33,15 @@ jobs:
         with: { node-version: 24 }
       - run: cargo build --locked
         working-directory: host
+      - name: Install, and install again over a copy that is running
+        shell: bash
+        run: |
+          host/target/debug/browser-octopus.exe install
+          me="$USERPROFILE/.local/bin/browser-octopus.exe"
+          sleep 60 | "$me" mcp & sleep 2
+          host/target/debug/browser-octopus.exe install
+          "$me" status
+          reg query 'HKCU\Software\Google\Chrome\NativeMessagingHosts\ca.3d3d.browser_octopus' //ve
       - name: Chromium
         shell: bash
         run: echo "CHROMIUM=$(npx --yes @puppeteer/browsers install chromium@latest --format '{{path}}' | tail -1)" >> "$GITHUB_ENV"

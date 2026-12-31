@@ -390,6 +390,7 @@ let currentCheck = '';
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 async function check(label, fn) {
   if (only && !new RegExp(only).test(label)) return;
+  if (win && label.startsWith('reader:')) return console.log('skip ', label, '- needs Scrapling'); // not on GitHub's Windows machines
   currentCheck = label;
   try { await fn(); checks.push({ label, ok: true }); console.log('ok   ', label); }
   catch (e) { checks.push({ label, ok: false, error: e.message }); console.log('FAIL ', label, '-', e.message); }
@@ -699,6 +700,20 @@ try {
     assert.ok(img && img.data.length > 1000);
     writeFileSync(join(out, 'screenshot.jpg'), Buffer.from(img.data, 'base64'));
     assert.match(txt, /Screenshot \d+x\d+/);
+  });
+  await check('record: a film of the tab lands in the save folder, longer than a moment, and only for the one who started it', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/waits' })).txt).tabId;
+    assert.match((await call('record', { tabId: t, name: 'film.mp4' })).txt, /Recording this tab/);
+    await call('wait', { tabId: t, text: 'Second page', seconds: 10 });
+    const twice = (await rpc('tools/call', { name: 'record', arguments: { tabId: t } })).result;
+    assert.ok(twice.isError && /already/.test(twice.content[0].text));
+    const { txt } = await call('record', { tabId: t, stop: true });
+    const path = txt.match(/^Saved (.+film\.(?:mp4|webm)) \((\d+) s\)$/);
+    assert.ok(path && Number(path[2]) >= 3, txt);
+    const film = readFileSync(path[1]);
+    copyFileSync(path[1], join(out, 'film' + path[1].slice(path[1].lastIndexOf('.'))));
+    assert.ok(film.length > 5000 && (film.subarray(4, 8).toString() === 'ftyp' || film.readUInt32BE(0) === 0x1a45dfa3), `${film.length} bytes`);
+    await call('tab_close', { tabId: t });
   });
   // ---------- frames ----------
   let fr = {};
@@ -1869,13 +1884,23 @@ try {
   });
 
   // ---------- the Claude lane's trouble messages, without spending ----------
+  // A program in claude's place: writes down its arguments and its standard input, then prints a signed-out run.
+  // On Windows it is started through a .cmd file, as an npm-installed claude is.
+  const standIn = name => {
+    const [js, argsFile, inFile] = [join(tmp, name + '.mjs'), join(tmp, name + '-args.txt'), join(tmp, name + '-stdin.txt')];
+    writeFileSync(js, `import { readFileSync, writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(argsFile)}, process.argv.slice(2).join('\\n'));
+writeFileSync(${JSON.stringify(inFile)}, readFileSync(0));
+process.stdout.write(readFileSync(${JSON.stringify(join(root, 'tests/fixtures/claude-signed-out.jsonl'))}), () => process.exit(1));\n`);
+    const path = join(tmp, name + (win ? '.cmd' : ''));
+    writeFileSync(path, win ? `@"${process.execPath}" "${js}" %*\r\n` : `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`, { mode: 0o700 });
+    return { path, argsFile, inFile };
+  };
   await check('claude lane: "not installed" and "not signed in" are each said in one plain sentence; claude starts lean on Sonnet', async () => {
     const cfg = JSON.parse(readFileSync(env.BROWSER_OCTOPUS_CONFIG, 'utf8'));
     // A stand-in for claude that records its arguments and prints what a signed-out claude printed
     // (tests/fixtures/claude-signed-out.jsonl).
-    const fakeClaude = join(tmp, 'signed-out-claude');
-    const argsFile = join(tmp, 'claude-args.txt');
-    writeFileSync(fakeClaude, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(argsFile)}\ncat ${JSON.stringify(join(root, 'tests/fixtures/claude-signed-out.jsonl'))}\nexit 1\n`, { mode: 0o700 });
+    const { path: fakeClaude, argsFile } = standIn('signed-out-claude');
     const ask = async () => {
       await panel.eval(`(() => { document.querySelector('nav button[data-view=chat]').click(); document.getElementById('newChat').click(); const l = document.getElementById('lane'); l.value = 'claude'; l.dispatchEvent(new Event('change'));
         document.getElementById('prompt').value = 'hi'; document.getElementById('ask').requestSubmit(); })()`);
@@ -1900,9 +1925,7 @@ try {
   await check('claude lane: a message that starts with -- reaches claude as the prompt, not as an option', async () => {
     const cfg = JSON.parse(readFileSync(env.BROWSER_OCTOPUS_CONFIG, 'utf8'));
     // A stand-in that records its arguments and what came on standard input, then prints a signed-out run.
-    const fake = join(tmp, 'stdin-claude');
-    const [argsFile, inFile] = [join(tmp, 'claude-args2.txt'), join(tmp, 'claude-stdin.txt')];
-    writeFileSync(fake, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(argsFile)}\ncat > ${JSON.stringify(inFile)}\ncat ${JSON.stringify(join(root, 'tests/fixtures/claude-signed-out.jsonl'))}\nexit 1\n`, { mode: 0o700 });
+    const { path: fake, argsFile, inFile } = standIn('stdin-claude');
     const message = '--model opus --dangerously-skip-permissions say hi';
     try {
       writeFileSync(env.BROWSER_OCTOPUS_CONFIG, JSON.stringify({ ...cfg, claude: { path: fake } }));

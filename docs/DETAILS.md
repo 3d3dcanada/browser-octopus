@@ -81,7 +81,9 @@ Everything the front page leaves out: the side panel, what asks first, the confi
   what was typed: typed text, form values, page code and saved notes are kept as their length.
 - **The companion's socket.** Other agents reach the browser through a socket in a private folder
   (`$XDG_RUNTIME_DIR/browser-octopus`, else `browser-octopus-$USER` in the temp folder). A folder that is a link or
-  that other users may open is refused, and `browser-octopus status` says why.
+  that other users may open is refused, and `browser-octopus status` says why. On Windows the companion listens on
+  127.0.0.1 instead, and leaves the port and two random secrets in `%LOCALAPPDATA%\browser-octopus\run`, which other users
+  cannot read. A caller without the first secret is dropped, and an agent sends nothing until the companion has shown the second.
 - **The debugging banner.** Keys, screenshots and some clicks use the browser's debugger, so the browser shows
   "Browser Octopus started debugging this browser" while Octopus works. Octopus lets go of a tab after two idle
   minutes.
@@ -95,6 +97,10 @@ never replaced (`-2`, `-3` are added); at most 20 MB per file. The folder is pri
 0600. Octopus only adds files there. It refuses names that steer coding agents or builds (`AGENTS.md`,
 `CLAUDE.md`, `GEMINI.md`, `Makefile`, `justfile`, and names ending `.sh`, `.desktop` or `.service`), so a
 page cannot plant one in a project folder.
+
+`record` films one tab: the agent starts it, works, and stops it. The film (MP4, or WebM where the browser has no H.264) goes
+into the same folder and nowhere else. It holds the page only, not your other tabs or windows, ends by itself after two minutes,
+and leaves out any site on your never-touch list. What the page shows is in it, so look before you share one.
 
 ## Reading public pages without a tab
 
@@ -149,7 +155,8 @@ say only that it refuses `localhost` and names without a dot, not private networ
   scaled or zoomed: click points come from the browser's own layout. A frame turned in depth (a 3D
   transform) is refused rather than guessed. The `javascript` tool runs in the top frame only. Files can be attached inside same-site frames only. Open shadow DOM is read;
   closed shadow DOM is not.
-- **Windows.** The companion installer covers Linux and macOS. Windows needs registry keys and is not done.
+- **Windows.** Every change runs the browser checks on Windows with Chromium, except those that need Scrapling. The side panel's Claude lane was
+  checked there with a stand-in for `claude`, not with the real program. Stopping a run there ends it at once, so that run cannot be picked up again.
 - **Logs.** `console_messages` and `network_requests` start recording when Octopus first acts on a tab, and
   start over after Octopus lets go of it. Nothing is kept from a site you blocked.
 - **Page dialogs.** A page's alert box is closed by Octopus. A confirm or prompt box is answered Cancel and

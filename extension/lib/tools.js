@@ -5,6 +5,7 @@ import { isPrivateUrl, consequence, formStep, askerName, mustAsk, siteLine, bloc
 import { parseQuery, searchAnswer } from './search.js';
 import { plain } from './words.js';
 import { zoomFor, downloadLine, changeText, shortUrl } from './report.js';
+import { startRecording, stopRecording, stopAllOf, onFrame, ring, recording, recordingOf } from './recorder.js';
 import { RUNTIME_V } from './runtime-version.js';
 import { IDENTITY, quadMap, compose, apply, invert, mappedSize } from './geometry.js';
 import TOOL_DEFS from './tools.json' with { type: 'json' };
@@ -62,6 +63,7 @@ async function claim(tabId, ctx) {
   await keepOwners();
 }
 export async function endSession(session) {
+  stopAllOf(session);
   for (const [id, o] of await ownersNow()) if (o.session === session) owners.delete(id);
   await keepOwners();
   const { formOk = {} } = await chrome.storage.session.get('formOk');
@@ -184,7 +186,11 @@ async function cdpNow(tabId, method, params) {
   const s = attached.get(tabId);
   clearTimeout(s.timer);
   // onDetach does not fire for the extension's own detach, so the tab is forgotten here.
-  s.timer = setTimeout(() => { attached.delete(tabId); chrome.debugger.detach({ tabId }).catch(() => {}); }, IDLE_DETACH_MS);
+  const letGo = () => {
+    if (recording(tabId)) return void (s.timer = setTimeout(letGo, IDLE_DETACH_MS));
+    attached.delete(tabId); chrome.debugger.detach({ tabId }).catch(() => {});
+  };
+  s.timer = setTimeout(letGo, IDLE_DETACH_MS);
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
@@ -218,7 +224,8 @@ chrome.debugger.onEvent.addListener(({ tabId, sessionId }, method, p) => {
   if (method === 'Target.detachedFromTarget') return void s.kids?.delete(p.sessionId);
   if (sessionId) return;
   if (s.blocked && /^(Runtime|Network)\./.test(method)) return;
-  if (method === 'Input.dragIntercepted') drags.set(tabId, p.data);
+  if (method === 'Page.screencastFrame') onFrame(tabId, p);
+  else if (method === 'Input.dragIntercepted') drags.set(tabId, p.data);
   else if (method === 'Page.javascriptDialogOpening') {
     // An open alert or confirm box freezes the page and every tool with it. An alert is closed;
     // a question is answered Cancel, because saying yes is the person's decision.
@@ -244,7 +251,7 @@ chrome.debugger.onEvent.addListener(({ tabId, sessionId }, method, p) => {
 });
 
 chrome.debugger.onDetach.addListener(({ tabId }) => attached.delete(tabId));
-chrome.tabs.onRemoved.addListener(tabId => { attached.delete(tabId); notes.delete(tabId); ownersNow().then(o => o.delete(tabId) && keepOwners()); });
+chrome.tabs.onRemoved.addListener(tabId => { if (recording(tabId)) stopRecording(tabId).catch(() => {}); attached.delete(tabId); notes.delete(tabId); ownersNow().then(o => o.delete(tabId) && keepOwners()); });
 
 // A click in an Octopus-group tab that opens a new tab: the new tab joins the group, so the agent can follow it.
 chrome.tabs.onCreated.addListener(async tab => {
@@ -559,6 +566,7 @@ const text = t => ({ content: [{ type: 'text', text: typeof t === 'string' ? t :
 // The browser's own press brings its window to the front, so it is used only when the window is already there (or for
 // what a page cannot press by itself); otherwise the press is made inside the page and the person keeps typing elsewhere.
 async function mouseClick(tabId, x, y, button = 'left', clicks = 1) {
+  ring(tabId, x, y);
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   const inFront = (await chrome.windows.get((await chrome.tabs.get(tabId)).windowId)).focused;
   if (!inFront && button !== 'middle') {
@@ -1059,6 +1067,27 @@ const TOOLS = {
     const r = await ctx.host({ type: 'save', name, encoding, data });
     if (r.error) throw new Error(r.error);
     return text(`Saved ${r.path}`);
+  },
+
+  async record({ tabId, name, stop }, ctx) {
+    const session = ctx.session || ctx.source;
+    if (stop) {
+      const r = recordingOf(tabId); // the tab may be closed by now
+      if (!r || r.session !== session) throw new Error('This tab is not being recorded by you');
+      r.asked = true;
+      const { path, seconds } = await stopRecording(tabId);
+      return text(`Saved ${path} (${seconds} s)`);
+    }
+    if (typeof ctx.host !== 'function') throw new Error('Recording needs the companion, which saves the file. Settings shows how to install it.');
+    const tab = await scopedTab(tabId, ctx);
+    const as = name ? String(name).replace(/\.(mp4|webm)$/i, '') : nameFrom(tab.title, '');
+    await ensureFront(tab);
+    if (!attached.has(tabId)) { await attach(tabId); await sleep(600); } // the browser's banner slides in and makes the page lower
+    await startRecording(tabId, {
+      session, cdp, may: async () => { const t = await chrome.tabs.get(tabId); await refuseBlocked(t.url); return webTab(t); },
+      save: async (data, ext) => { const r = await ctx.host({ type: 'save', name: as + ext, encoding: 'base64', data }); if (r.error) throw new Error(r.error); return r.path; },
+    });
+    return text('Recording this tab. Do the work, then call record with stop: true. It ends by itself after 2 minutes.');
   },
 
   async batch({ actions }, ctx) {

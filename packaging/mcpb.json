@@ -15,8 +15,9 @@
   "server": {
     "type": "binary",
     "entry_point": "server/start.sh",
-    "mcp_config": { "command": "/bin/sh", "args": ["${__dirname}/server/start.sh", "mcp"] }
+    "mcp_config": { "command": "/bin/sh", "args": ["${__dirname}/server/start.sh", "mcp"],
+      "platform_overrides": { "win32": { "command": "${__dirname}/server/windows-x64.exe", "args": ["mcp"] } } }
   },
   "tools_generated": true,
-  "compatibility": { "platforms": ["darwin", "linux"] }
+  "compatibility": { "platforms": ["darwin", "linux", "win32"] }
 }

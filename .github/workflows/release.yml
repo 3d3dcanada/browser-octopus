@@ -11,6 +11,9 @@ jobs:
           - { os: ubuntu-latest, builds: 'x86_64-unknown-linux-musl=linux-x64' }
           - { os: ubuntu-24.04-arm, builds: 'aarch64-unknown-linux-musl=linux-arm64' }
           - { os: macos-latest, builds: 'aarch64-apple-darwin=mac-apple-silicon x86_64-apple-darwin=mac-intel' }
+          - { os: windows-latest, builds: 'x86_64-pc-windows-msvc=windows-x64' }
+    defaults: { run: { shell: bash } }
+    env: { CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static' } # needs no Visual C++ runtime
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -20,13 +23,18 @@ jobs:
             rustup target add "$target"
             (cd host && cargo build --release --locked --target "$target")
             mkdir "$d"
-            cp "host/target/$target/release/browser-octopus" README.md LICENSE "$d/"
+            exe=; [ "$RUNNER_OS" != Windows ] || exe=.exe
+            cp "host/target/$target/release/browser-octopus$exe" README.md LICENSE "$d/"
             cp -R extension "$d/extension"
-            tar -czf "$d.tar.gz" "$d"
-            shasum -a 256 "$d.tar.gz" > "$d.tar.gz.sha256"
+            if [ "$RUNNER_OS" = Windows ]; then f=$d.zip; 7z a -bso0 "$f" "$d"; else f=$d.tar.gz; tar -czf "$f" "$d"; fi
+            shasum -a 256 "$f" > "$f.sha256"
           done
       - uses: actions/upload-artifact@v7
-        with: { name: '${{ matrix.os }}', path: 'browser-octopus-*.tar.gz*' }
+        with:
+          name: '${{ matrix.os }}'
+          path: |
+            browser-octopus-*.tar.gz*
+            browser-octopus-*.zip*
   publish:
     needs: build
     runs-on: ubuntu-latest

@@ -19,13 +19,14 @@ Your agent opens tabs, reads pages, clicks, types and fills in forms, on the sit
 
 ## Install
 
-For Linux and macOS.
+For Windows, macOS and Linux.
 
 1. Download the file for your computer from [Releases](https://github.com/3d3dcanada/browser-octopus/releases) and unpack it somewhere it can stay.
 2. In that folder, run:
    ```bash
    ./browser-octopus install
    ```
+   On Windows, run `.\browser-octopus.exe install` in PowerShell. The program is not signed, so Windows may warn about it the first time.
    On a Mac, if it is blocked because the developer is not known, run `xattr -d com.apple.quarantine browser-octopus` first.
 3. Open `chrome://extensions` (or `brave://extensions`), turn on **Developer mode**, press **Load unpacked** and choose the `extension` folder.
 4. Connect your agent.
@@ -33,6 +34,10 @@ For Linux and macOS.
 **Claude Code**
 ```bash
 claude mcp add --scope user browser-octopus -- ~/.local/bin/browser-octopus mcp
+```
+On Windows, in PowerShell:
+```powershell
+claude mcp add --scope user browser-octopus -- "$env:USERPROFILE\.local\bin\browser-octopus.exe" mcp
 ```
 
 **Any other MCP client** (Codex, Cursor, Goose and so on)
@@ -43,6 +48,7 @@ claude mcp add --scope user browser-octopus -- ~/.local/bin/browser-octopus mcp
   }
 }
 ```
+On Windows the command is `C:\\Users\\you\\.local\\bin\\browser-octopus.exe`.
 
 Then ask for something: *"Open Hacker News and tell me what people say about the top story."*
 
@@ -57,9 +63,9 @@ Then ask for something: *"Open Hacker News and tell me what people say about the
 | Act | `click` `type` `key` `form_input` `hover` `drag` `scroll` `upload_file` `wait` `batch` |
 | Hand over | `ask_person` |
 | Debug | `javascript` `console_messages` `network_requests` |
-| Keep | `save` |
+| Keep | `save` `record` |
 
-Working in a tab does not take the keyboard from the window you are typing in. Clicks and keys work inside frames and open shadow DOM, and `wait` can wait for words to show up or go away. A PDF in a tab comes back as text.
+Working in a tab does not take the keyboard from the window you are typing in. Clicks and keys work inside frames and open shadow DOM, and `wait` can wait for words to show up or go away. A PDF in a tab comes back as text. `record` films the tab while the agent works and saves a short video, with a ring at every press.
 
 ## Is It Safe?
 
@@ -85,7 +91,7 @@ cd host && cargo build --release && ./target/release/browser-octopus install
 | `extension/lib/tools.json` | The one list of tools, read by the extension and built into the program |
 | `host/` | The program beside it, in Rust with one dependency: MCP server and link to the browser |
 | `packaging/` | The bundle and entry for the MCP registry |
-| `tests/`, `e2e/` | Unit tests, and 106 checks in a throwaway browser |
+| `tests/`, `e2e/` | Unit tests, and 107 checks in a throwaway browser |
 
 ```bash
 npm test
@@ -93,7 +99,7 @@ cd host && cargo test && cargo clippy --all-targets -- -D warnings && cd ..
 env -u DISPLAY -u XAUTHORITY -u WAYLAND_DISPLAY node e2e/run.mjs   # needs Brave; never touches your own profile
 ```
 
-Ideas and fixes are welcome. A fix comes with a check that failed before it. Wanted most: Windows support, and the asking words in more languages (`extension/lib/words.js`).
+Ideas and fixes are welcome. A fix comes with a check that failed before it. Wanted most: the asking words in more languages (`extension/lib/words.js`).
 
 ## License
 

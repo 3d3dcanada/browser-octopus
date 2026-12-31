@@ -25,6 +25,7 @@ const SAID = {
   upload_file: () => 'Attached a file',
   screenshot: a => (a.ref || a.region ? 'Took a close-up' : 'Took a screenshot'),
   javascript: () => 'Ran code on the page',
+  record: a => (a.stop ? 'Saved a video of the tab' : 'Started a video of the tab'),
   ask_person: () => 'Asked you to do something in the tab',
   wait: a => (a.text ? `Waited for ${quoted(a.text)}` : a.text_chars ? 'Waited for some words' : a.gone ? `Waited until ${quoted(a.gone)} was gone` : a.seconds ? `Waited ${a.seconds} s` : 'Waited'),
   console_messages: () => "Read the page's console",

@@ -2,6 +2,7 @@
 // relays between the companion and the side panel.
 import { runTool, endSession } from '../lib/tools.js';
 import { loggedArgs } from '../lib/steps.js';
+import { recorderPort } from '../lib/recorder.js';
 
 const HOST = 'ca.3d3d.browser_octopus';
 let host = null;
@@ -191,6 +192,7 @@ const ownPage = (port, path) => port.sender?.id === chrome.runtime.id && port.se
 
 chrome.runtime.onConnect.addListener(port => {
   if (port.name === 'confirm' && ownPage(port, 'confirm/confirm.html')) return confirmWindow(port);
+  if (port.name === 'recorder' && ownPage(port, 'record/record.html')) return recorderPort(port);
   if (port.name !== 'panel' || !ownPage(port, 'sidepanel/')) return port.disconnect();
   panels.add(port);
   port.onDisconnect.addListener(() => {
