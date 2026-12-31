@@ -532,6 +532,16 @@ async function refuseLanded(t) {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// A page can be read before its own scripts listen, and a press that lands in between is lost: presses and typing
+// wait for the load to end, at most 3 s after the page became readable (a page that never stops loading).
+const PRESSES = new Set(['click', 'type', 'key', 'form_input', 'hover', 'drag']);
+async function loaded(tabId) {
+  const n = navs.get(tabId);
+  for (; n && Date.now() - (n.ready || n.started) < 3000; await sleep(20)) {
+    if ((await chrome.tabs.get(tabId).catch(() => null))?.status !== 'loading') return;
+  }
+}
 const text = t => ({ content: [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }] });
 
 async function mouseClick(tabId, x, y, button = 'left', clicks = 1) {
@@ -1118,6 +1128,7 @@ export async function runTool(name, args = {}, ctx = { source: 'mcp' }) {
   const fn = TOOLS[name];
   if (!fn) return { content: [{ type: 'text', text: `Unknown tool "${name}". Tools: ${Object.keys(TOOLS).join(', ')}` }], isError: true };
   try {
+    if (PRESSES.has(name)) await loaded(args.tabId);
     const stop = name === 'key' ? null : await gate(name, args, ctx); // key asks press by press, itself
     if (stop) return stop;
     const front = NEEDS_FRONT.has(name) ? args.tabId : name === 'save' ? args.screenshot : undefined;

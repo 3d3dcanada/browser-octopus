@@ -187,6 +187,9 @@ const server = createServer((req, res) => {
   // A page whose picture takes 2 s: navigate returns when the page can be read, and says it is still loading.
   if (req.url === '/slow') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Slow picture</title><p>Words first</p><img src="/slow.png">'); }
   if (req.url === '/slow.png') { setTimeout(() => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(); }, 2000); return; }
+  // A button that only works once a script that comes 0.7 s after the words has run.
+  if (req.url === '/late') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Late</title><button id="b">Wake</button><p id="m">Asleep</p><script async src="/late.js"></script>'); }
+  if (req.url === '/late.js') { setTimeout(() => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end("document.getElementById('b').onclick = () => { document.getElementById('m').textContent = 'Awake'; }"); }, 700); return; }
   if (req.url === '/reads') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(READS); }
   if (req.url === '/closer') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Closer</title><button onclick="window.close()">Close me</button>'); }
   // A link, a "Delete account" button outside any form, a chat box that sends on Enter, and a button in a shadow root.
@@ -421,6 +424,13 @@ try {
     assert.match((await call('get_page_text', { tabId })).txt, /Words first/);
     await call('navigate', { tabId, url: site });
     refs = readRefs((await call('read_page', { tabId, filter: 'interactive' })).txt);
+  });
+  await check('a press sent while the page is still loading is not lost', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/late' })).txt).tabId;
+    const ref = (await call('find', { tabId: t, query: 'wake' })).txt.match(/\[(ref_\w+)\]/)[1];
+    await call('click', { tabId: t, ref });
+    assert.match((await call('get_page_text', { tabId: t })).txt, /Awake/);
+    await call('tab_close', { tabId: t });
   });
   await check('a click that closes its own tab says the tab closed', async () => {
     const t = JSON.parse((await call('tab_create', { url: site + '/closer' })).txt).tabId;
