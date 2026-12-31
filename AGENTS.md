@@ -15,4 +15,4 @@ An extension (`extension/`, 27 tools, side panel) and a Rust program (`host/`) t
 - The same screen never asks twice for the same plain form button (`formStep` in `guard.js`). Buying, sending, posting and deleting ask every time.
 - A tab belongs to the session that opened or last used it (`owners` in `extension/lib/tools.js`). It is free when that session ends or has not used it for 15 minutes.
 - Answers to agents are short on purpose: every character costs tokens. Measure before you add words to one.
-- Each fix comes with a check in `e2e/run.mjs` that failed before it. Google Chrome ignores `--load-extension`, so the run uses Brave. Run it with `--behind` and with `--front`: a press is made in two ways.
+- Each fix comes with a check in `e2e/run.mjs` that failed before it. Google Chrome ignores `--load-extension`, so the run uses Brave. Run it with `--behind` and with `--front`: a press is made in two ways. What needs a real window (a tab the browser never drew) shows only with `xvfb-run -a node e2e/run.mjs --window`, with `DISPLAY` unset.

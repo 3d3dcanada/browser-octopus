@@ -258,7 +258,7 @@ if (win && !process.env.CI) throw new Error('On Windows this changes the registr
 execFileSync(host, ['install', ...(win ? [] : ['--browser-dir', join(env.XDG_CONFIG_HOME, browserDefault), '--no-copy'])], { env });
 const ext = join(root, 'extension');
 const browser = spawn(browserBin, [
-  '--headless=new', `--user-data-dir=${profile}`, `--load-extension=${ext}`, `--disable-extensions-except=${ext}`,
+  ...(process.argv.includes('--window') ? [] : ['--headless=new']), `--user-data-dir=${profile}`, `--load-extension=${ext}`, `--disable-extensions-except=${ext}`,
   '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1280,900', '--remote-debugging-port=0', 'about:blank',
 ], { env, stdio: ['ignore', 'ignore', 'pipe'], detached: true });
 let browserErr = '';
@@ -383,6 +383,7 @@ async function callNow(name, args) {
 }
 // --behind: the browser says its window is behind another one, so clicks are made inside the page (see mouseClick);
 // --front: that it is in front, so they are the browser's own. The full run is done both ways.
+// --window: a real window instead of --headless, for a hidden screen: xvfb-run -a node e2e/run.mjs --window
 const place = ['--behind', '--front'].find(a => process.argv.includes(a));
 if (place) await swEval(`(() => { const get = chrome.windows.get; chrome.windows.get = async (...a) => ({ ...await get.apply(chrome.windows, a), focused: ${place === '--front'} }); return 1; })()`);
 const checks = [];
@@ -715,6 +716,42 @@ try {
     copyFileSync(path[1], join(out, 'film' + path[1].slice(path[1].lastIndexOf('.'))));
     assert.ok(film.length > 5000 && (film.subarray(4, 8).toString() === 'ftyp' || film.readUInt32BE(0) === 0x1a45dfa3), `${film.length} bytes`);
     await call('tab_close', { tabId: t });
+  });
+  await check('record: a tab behind another one is filmed as it changes, not only at the start', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/two' })).txt).tabId;
+    await call('record', { tabId: t, name: 'behind' });
+    await swEval(`chrome.tabs.update(${tabId}, { active: true }).then(() => 1)`);
+    await call('javascript', { tabId: t, code: 'window.seen = 0; document.addEventListener("visibilitychange", () => window.seen++); document.body.innerHTML = ""; document.documentElement.style.background = "#f00"; return 1' });
+    await call('wait', { seconds: 3 });
+    const flips = (await call('javascript', { tabId: t, code: 'return window.seen' })).txt;
+    const path = (await call('record', { tabId: t, stop: true })).txt.match(/^Saved (.+behind\.(mp4|webm)) /);
+    await swEval(`chrome.tabs.update(${t}, { active: true }).then(() => 1)`); // a hidden tab does not load video
+    const src = `data:video/${path[2]};base64,${readFileSync(path[1]).toString('base64')}`;
+    const px = JSON.parse((await call('javascript', { tabId: t, code: `const v = document.createElement('video'); v.muted = true; v.src = '${src}';
+      await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('the film does not play')); });
+      await new Promise(ok => { v.onseeked = ok; v.currentTime = 2; });
+      const c = new OffscreenCanvas(8, 8).getContext('2d'); c.drawImage(v, 0, 0, 8, 8); return [...c.getImageData(4, 4, 1, 1).data]` })).txt);
+    assert.ok(px[0] > 200 && px[1] < 60, `two seconds in, the film shows ${px}`);
+    assert.equal(flips, '0', 'the page is not told that somebody looks at it');
+    await call('tab_close', { tabId: t });
+  });
+  // Without a window (--headless) the browser lets input through before the first drawing; only --window shows that fault.
+  await check('behind: typing, keys and a press reach a tab the browser never drew, without waiting', async () => {
+    let t = 0;
+    // The tab stays behind the other one, as in a minimised window.
+    await swEval('(globalThis.realUpdate = chrome.tabs.update, chrome.tabs.update = async (id, o) => o.active ? chrome.tabs.get(id) : realUpdate.call(chrome.tabs, id, o), 1)');
+    try {
+      t = JSON.parse((await call('tab_create', { url: site })).txt).tabId;
+      const { txt } = await call('find', { tabId: t, query: 'name, say hello' });
+      const box = txt.match(/textbox "Name" \[(ref_\w+)\]/)[1], hello = txt.match(/button "Say hello" \[(ref_\w+)\]/)[1];
+      await call('type', { tabId: t, ref: box, text: 'Ottawa' });
+      await call('key', { tabId: t, keys: 'Backspace' });
+      const t0 = Date.now();
+      const said = (await call('click', { tabId: t, ref: hello })).txt, took = Date.now() - t0;
+      assert.deepEqual(await pageSays(t, 'return [document.getElementById("name").value, document.visibilityState]'), ['Ottaw', 'hidden']);
+      assert.match(said, /Hello was clicked/);
+      assert.ok(took < 4000, `the click took ${took} ms`);
+    } finally { await swEval('(chrome.tabs.update = globalThis.realUpdate, 1)'); if (t) await call('tab_close', { tabId: t }); }
   });
   // ---------- frames ----------
   let fr = {};

@@ -563,11 +563,25 @@ async function loaded(tabId, ctx) {
 }
 const text = t => ({ content: [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }] });
 
+// A page in a minimised window or behind another tab is not drawn. The browser throws away input for a page it never
+// drew, without a word, and holds a mouse move until the next drawing. Taking a picture makes it draw.
+const draw = tabId => cdp(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 1 });
+const drawn = new Map(); // tabId -> the page (as in navs) that was drawn for input
+async function send(tabId, method, params) {
+  // What follows a move or a key going down needs no look at the page, which that press may just have closed.
+  if (!['mouseMoved', 'keyDown', 'rawKeyDown'].includes(params.type)) return cdp(tabId, method, params);
+  const hidden = (await cdp(tabId, 'Runtime.evaluate', { expression: 'document.hidden' })).result.value === true;
+  if (hidden && (!drawn.has(tabId) || drawn.get(tabId) !== navs.get(tabId))) { await draw(tabId); drawn.set(tabId, navs.get(tabId)); }
+  const sent = cdp(tabId, method, params);
+  if (hidden && params.type === 'mouseMoved') draw(tabId).catch(() => {});
+  return sent;
+}
+
 // The browser's own press brings its window to the front, so it is used only when the window is already there (or for
 // what a page cannot press by itself); otherwise the press is made inside the page and the person keeps typing elsewhere.
 async function mouseClick(tabId, x, y, button = 'left', clicks = 1) {
   ring(tabId, x, y);
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   const inFront = (await chrome.windows.get((await chrome.tabs.get(tabId)).windowId)).focused;
   if (!inFront && button !== 'middle') {
     await cdp(tabId, 'Runtime.evaluate', { expression: '0', userGesture: true }); // the page may then open a tab, as after a real press
@@ -575,8 +589,8 @@ async function mouseClick(tabId, x, y, button = 'left', clicks = 1) {
     if (r?.done) return;
   }
   for (let i = 1; i <= clicks; i++) {
-    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: i });
-    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: i });
+    await send(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: i });
+    await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: i });
   }
 }
 
@@ -825,8 +839,8 @@ const TOOLS = {
     const frame = frameOfRef(ref);
     const t0 = await before(tabId, frame);
     if (ref) await page(tabId, 'focus', { ref, clear });
-    if (clear && ref) await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 })
-      .then(() => cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }));
+    if (clear && ref) await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 })
+      .then(() => send(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }));
     await cdp(tabId, 'Input.insertText', { text: t });
     return text(`Typed ${t.length} characters` + await after(tabId, frame, t0, 100, 30));
   },
@@ -848,8 +862,8 @@ const TOOLS = {
           return stop;
         }
       }
-      await cdp(tabId, 'Input.dispatchKeyEvent', { ...k, type: k.text ? 'keyDown' : 'rawKeyDown' });
-      await cdp(tabId, 'Input.dispatchKeyEvent', { ...k, type: 'keyUp', text: undefined });
+      await send(tabId, 'Input.dispatchKeyEvent', { ...k, type: k.text ? 'keyDown' : 'rawKeyDown' });
+      await send(tabId, 'Input.dispatchKeyEvent', { ...k, type: 'keyUp', text: undefined });
     }
     const changed = await after(tabId, frame, t0, 150);
     return text(`Pressed ${keys}` + await downloadsSince(tabId, t0) + changed);
@@ -908,7 +922,7 @@ const TOOLS = {
     if (ref) { const p = await pointOf(tabId, ref); ({ x, y } = p); label = ` ${p.role} "${p.name}"`; }
     else if (Array.isArray(coordinate)) [x, y] = coordinate;
     else throw new Error('Give ref or coordinate');
-    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     await sleep(300);
     const fresh = (await page(tabId, 'visibleControls', {}, frame)).filter(l => !before.has(l));
     const head = `The pointer is ${label ? `over${label} ` : ''}at (${Math.round(x)}, ${Math.round(y)}).`;
@@ -922,14 +936,14 @@ const TOOLS = {
     if (!from) throw new Error('Give ref or coordinate for where the drag starts');
     const to = await at(to_ref, to_coordinate, false);
     if (!to) throw new Error('Give to_ref or to_coordinate for where it ends');
-    const move = (x, y) => cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+    const move = (x, y) => send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
     // An HTML drag-and-drop list and a pointer-driven slider need different events: the browser's own drag
     // is caught as it starts and finished with drag events; otherwise the pointer keeps moving to the end.
     drags.delete(tabId);
     await cdp(tabId, 'Input.setInterceptDrags', { enabled: true });
     try {
-      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
-      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+      await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
+      await send(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
       const steps = 12;
       for (let i = 1; i <= steps; i++) {
         await move(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps);
@@ -939,9 +953,9 @@ const TOOLS = {
       await sleep(50);
       const data = drags.get(tabId);
       if (data) {
-        for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp(tabId, 'Input.dispatchDragEvent', { type, x: to.x, y: to.y, data });
+        for (const type of ['dragEnter', 'dragOver', 'drop']) await send(tabId, 'Input.dispatchDragEvent', { type, x: to.x, y: to.y, data });
       }
-      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 });
+      await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 });
       await sleep(200);
       return text(`Dragged from (${Math.round(from.x)}, ${Math.round(from.y)}) to (${Math.round(to.x)}, ${Math.round(to.y)})${data ? ' as a drag-and-drop' : ''}.`);
     } finally {

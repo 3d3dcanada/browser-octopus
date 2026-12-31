@@ -1,6 +1,8 @@
-// Recording a tab as a short video. The browser sends a picture whenever the page changes; record/record.js, a hidden
-// page, draws them into a film. This file starts and stops it and decides which pictures may go in.
+// Recording a tab as a short video. The browser sends a picture whenever it paints the page; record/record.js, a hidden
+// page, draws them into a film. A tab behind another one is hardly painted, so when no picture comes one is taken.
+// This file starts and stops it and decides which pictures may go in.
 const MAX_MS = 120000; // the companion saves at most 20 MB
+const QUIET_MS = 400;
 const recs = new Map(); // tabId -> { session, name, t0, ok, last, timer, end, stopped }
 let port = null, opening = null;
 const waiting = new Map(); // tabId -> resolve
@@ -34,15 +36,29 @@ export async function startRecording(tabId, { session, name, cdp, may, save }) {
     // A page that stands still sends its first picture late: the film starts with one taken now.
     const v = (await cdp(tabId, 'Page.getLayoutMetrics')).cssVisualViewport;
     r.width ??= v.clientWidth;
-    port?.postMessage({ kind: 'frame', id: tabId, data: (await cdp(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 80 })).data });
+    port?.postMessage({ kind: 'frame', id: tabId, data: await take(r, tabId) });
   } catch (e) { recs.delete(tabId); cdp(tabId, 'Page.stopScreencast', {}).catch(() => {}); throw e; }
   r.timer = setTimeout(() => stopRecording(tabId).catch(() => {}), MAX_MS);
+  keepUp(r, tabId);
+}
+
+const take = async (r, tabId) => (await r.cdp(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 80 })).data;
+const allowed = r => r.may().catch(() => false);
+
+async function keepUp(r, tabId) {
+  while (!r.end) {
+    await new Promise(go => setTimeout(go, QUIET_MS));
+    if (r.end || Date.now() - r.last < QUIET_MS || !(await allowed(r))) continue;
+    const asked = Date.now(), data = await take(r, tabId).catch(() => null);
+    if (data && !r.end && r.last < asked && await allowed(r)) port?.postMessage({ kind: 'frame', id: tabId, data });
+  }
 }
 
 export async function onFrame(tabId, p) {
   const r = recs.get(tabId);
   r?.cdp(tabId, 'Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {});
-  if (!r || r.end || !(await r.may().catch(() => false)) || r.end) return;
+  if (!r || r.end || !(await allowed(r)) || r.end) return;
+  r.last = Date.now();
   r.width = p.metadata.deviceWidth;
   port?.postMessage({ kind: 'frame', id: tabId, data: p.data });
 }
