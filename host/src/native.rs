@@ -471,9 +471,15 @@ pub fn built_with() -> String {
 }
 
 /// A browser keeps running the copy it loaded until somebody presses reload; that went unseen for three
-/// weeks in 2026-12. One line for the person when the two differ.
+/// weeks in 2026-12. One line for the person when the two differ, with what to do for the half that is behind.
 pub fn old_extension(running: Option<&str>) -> Option<String> {
     let want = built_with();
+    let parts = |v: &str| -> Vec<u32> { v.split('.').map(|n| n.parse().unwrap_or(0)).collect() };
+    if let Some(v) = running.filter(|v| parts(v) > parts(&want)) {
+        return Some(format!(
+            "The extension is {v} and this program is still {want}. Tell the person: run the newer program's `browser-octopus install`, then press reload on Browser Octopus on the extensions page (brave://extensions)."
+        ));
+    }
     (running != Some(&want)).then(|| {
         format!(
             "The browser runs Browser Octopus {}, this companion was built with {want}. Tell the person: press reload on Browser Octopus on the extensions page (brave://extensions).",
@@ -578,6 +584,7 @@ mod tests {
         assert_eq!(old_extension(Some(&built_with())), None);
         assert!(old_extension(Some("5.0.0")).unwrap().contains("5.0.0"));
         assert!(old_extension(None).unwrap().contains("press reload"));
+        assert!(old_extension(Some("99.10.0")).unwrap().contains("install"));
     }
 
     #[test]

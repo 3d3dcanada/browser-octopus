@@ -534,13 +534,19 @@ async function refuseLanded(t) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // A page can be read before its own scripts listen, and a press that lands in between is lost: presses and typing
-// wait for the load to end, at most 3 s after the page became readable (a page that never stops loading).
+// wait for the load to end, at most 3 s after the page became readable (a page that never stops loading). Many
+// pages start their scripts and move things right after it, so a page that just loaded also gets to go quiet.
 const PRESSES = new Set(['click', 'type', 'key', 'form_input', 'hover', 'drag']);
-async function loaded(tabId) {
+async function loaded(tabId, ctx) {
+  await scopedTab(tabId, ctx); // before anything touches the page
   const n = navs.get(tabId);
-  for (; n && Date.now() - (n.ready || n.started) < 3000; await sleep(20)) {
-    if ((await chrome.tabs.get(tabId).catch(() => null))?.status !== 'loading') return;
+  if (!n || Date.now() - (n.ready || n.started) >= 3000) return;
+  while ((await chrome.tabs.get(tabId).catch(() => null))?.status === 'loading') {
+    if (Date.now() - (n.ready || n.started) >= 3000) return;
+    await sleep(20);
   }
+  await scopedTab(tabId, ctx); // it may have gone somewhere else while it loaded
+  await page(tabId, 'settle', { max: 800, quiet: 150 }).catch(() => {});
 }
 const text = t => ({ content: [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }] });
 
@@ -756,19 +762,22 @@ const TOOLS = {
     await ensureFront(await scopedTab(tabId, ctx));
     let x, y, label = '';
     let covered = '';
-    if (ref) {
-      const p = await pointOf(tabId, ref);
-      ({ x, y } = p);
-      label = ` ${p.role} "${p.name}"`;
-      const top = await deepInfo(tabId, 'infoAt', { x, y, ref }).catch(() => null);
-      if (top?.covers) covered = `\nSomething lies over it there, so the click went to the ${top.role} "${top.name}".`;
-    } else if (Array.isArray(coordinate)) {
+    if (ref) await pointOf(tabId, ref); // scrolls to it
+    else if (Array.isArray(coordinate)) {
       [x, y] = coordinate;
     } else throw new Error('Give ref or coordinate');
     // A click by point is reported from the frame under it.
     const frame = ref ? frameOfRef(ref) : (await deepInfo(tabId, 'infoAt', { x, y }).catch(() => null))?.frameId ?? 0;
     const t0 = await before(tabId, frame);
     lastActed = { tabId, time: t0 };
+    if (ref) {
+      // Measured last, right before the press: a page can move things while it is being looked at.
+      const p = await pointOf(tabId, ref, false);
+      ({ x, y } = p);
+      label = ` ${p.role} "${p.name}"`;
+      const top = await deepInfo(tabId, 'infoAt', { x, y, ref }).catch(() => null);
+      if (top?.covers) covered = `\nSomething lies over it there, so the click went to the ${top.role} "${top.name}".`;
+    }
     await mouseClick(tabId, x, y, button, clicks);
     const changed = await after(tabId, frame, t0, 250);
     return text(`Clicked${label} at (${Math.round(x)}, ${Math.round(y)})` + covered + await downloadsSince(tabId, t0) + changed);
@@ -1128,7 +1137,7 @@ export async function runTool(name, args = {}, ctx = { source: 'mcp' }) {
   const fn = TOOLS[name];
   if (!fn) return { content: [{ type: 'text', text: `Unknown tool "${name}". Tools: ${Object.keys(TOOLS).join(', ')}` }], isError: true };
   try {
-    if (PRESSES.has(name)) await loaded(args.tabId);
+    if (PRESSES.has(name)) await loaded(args.tabId, ctx);
     const stop = name === 'key' ? null : await gate(name, args, ctx); // key asks press by press, itself
     if (stop) return stop;
     const front = NEEDS_FRONT.has(name) ? args.tabId : name === 'save' ? args.screenshot : undefined;

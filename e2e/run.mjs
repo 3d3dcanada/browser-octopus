@@ -189,6 +189,8 @@ const server = createServer((req, res) => {
   if (req.url === '/slow.png') { setTimeout(() => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(); }, 2000); return; }
   // A button that only works once a script that comes 0.7 s after the words has run.
   if (req.url === '/late') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Late</title><button id="b">Wake</button><p id="m">Asleep</p><script async src="/late.js"></script>'); }
+  // A long page that moves everything down shortly after it is scrolled: between looking at a button and pressing it.
+  if (req.url === '/shifts') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Shifts</title><div id="s"></div>' + '<p>One more line</p>'.repeat(20000) + '<button id="b" style="display:block" onclick="m.textContent=`Pressed`">Press here</button><p id="m">Waiting</p><div style="height:2000px"></div><script>addEventListener(`scroll`, () => setTimeout(() => { b.style.marginTop = `200px`; }, 60), { once: true })</script>'); }
   if (req.url === '/late.js') { setTimeout(() => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end("document.getElementById('b').onclick = () => { document.getElementById('m').textContent = 'Awake'; }"); }, 700); return; }
   if (req.url === '/reads') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(READS); }
   if (req.url === '/closer') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Closer</title><button onclick="window.close()">Close me</button>'); }
@@ -430,6 +432,13 @@ try {
     const ref = (await call('find', { tabId: t, query: 'wake' })).txt.match(/\[(ref_\w+)\]/)[1];
     await call('click', { tabId: t, ref });
     assert.match((await call('get_page_text', { tabId: t })).txt, /Awake/);
+    await call('tab_close', { tabId: t });
+  });
+  await check('a button that moves while it is being looked at is still pressed', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/shifts' })).txt).tabId;
+    const ref = (await call('find', { tabId: t, query: 'press here' })).txt.match(/\[(ref_\w+)\]/)[1];
+    await call('click', { tabId: t, ref });
+    assert.match((await call('find', { tabId: t, query: 'pressed' })).txt, /"Pressed"/);
     await call('tab_close', { tabId: t });
   });
   await check('a click that closes its own tab says the tab closed', async () => {
