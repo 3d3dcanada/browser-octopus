@@ -76,7 +76,7 @@ function askNow(q, ctx, until) {
       a.port = panel;
       panel.postMessage({ kind: 'confirm', ...a.q });
     } else {
-      chrome.windows.create({ url: chrome.runtime.getURL(`confirm/confirm.html?id=${id}`), type: 'popup', width: 440, height: 320, focused: true })
+      chrome.windows.create({ url: chrome.runtime.getURL(`confirm/confirm.html?id=${id}`), type: 'popup', width: 440, height: 320, focused: false }) // on top, but the person keeps typing where they were
         .then(w => { if (asks.get(id) === a) a.popup = w.id; else chrome.windows.remove(w.id).catch(() => {}); })
         .catch(() => a.done(false));
     }

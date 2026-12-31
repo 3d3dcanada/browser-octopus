@@ -65,7 +65,7 @@
   },
   {
     "name": "click",
-    "description": "Click an element by ref (preferred) or a point given as [x, y] in screenshot pixels. Uses real mouse events. button: left (default), right or middle. clicks: 2 for a double click. The result says what changed on the page (new text, controls that appeared or went, a dialog, a new page), so a read_page just to check is rarely needed. If the click starts a download, the result names the file and where it was saved.",
+    "description": "Click an element by ref (preferred) or a point given as [x, y] in screenshot pixels. button: left (default), right or middle. clicks: 2 for a double click. The result says what changed on the page (new text, controls that appeared or went, a dialog, a new page), so a read_page just to check is rarely needed. If the click starts a download, the result names the file and where it was saved.",
     "inputSchema": {
       "type": "object",
       "properties": {

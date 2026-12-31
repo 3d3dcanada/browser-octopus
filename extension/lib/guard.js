@@ -40,8 +40,23 @@ export const consequential = name => CONSEQUENTIAL.test(name) && !(COOKIES.test(
 
 const clip = (s, n = 80) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
 const named = t => `the ${t.role && t.role !== 'generic' ? t.role.replace('-', ' ') : 'element'}${t.name ? ` "${clip(t.name)}"` : ''}`;
+// Steps through a form that send nothing for good. Not when the form holds a password or a payment card.
+const EVERYDAY = /^\s*(continue|next|back|previous|search|find|filter|calculate)\b/i;
+const everyday = (name, t) => EVERYDAY.test(name || '') && !consequential(name) && !t.secret;
 // A button with no type is a submit button even outside a form, where it submits nothing.
-const pressing = t => !!t && (consequential(t.name || '') || (t.type === 'submit' && t.inForm));
+const pressing = t => !!t && (consequential(t.name || '') || (t.type === 'submit' && t.inForm && !everyday(t.name, t)));
+
+// Buttons that speak, sign up or pay in the person's name without a word from the list above: asked every time.
+const EACH_TIME = /\b(comment|tweet|invite|register|create|apply|order|message|envoyer|publier|payer|acheter|commander|supprimer|valider|enviar|publicar|pagar|comprar|eliminar|senden|kaufen|bezahlen|l[öo]schen)\b/i;
+/**
+ * The name of the button when a press only sends a form with a named button of no consequence ("Get rates"), else null.
+ * One yes then covers that button on that site for a while, so the same screen does not ask over and over.
+ */
+export function formStep(t) {
+  if (!t?.inForm || t.secret || consequential(t.name || '')) return null;
+  const name = t.type === 'submit' ? t.name : t.submits;
+  return name && !consequential(name) && !EACH_TIME.test(name) ? name : null;
+}
 
 /**
  * What a tool call is about to do, as a plain phrase to put to the person, or null when it needs no question.
@@ -66,8 +81,9 @@ export function consequence(tool, args = {}, target) {
       const search = searchBox || target.role === 'combobox';
       // In a form, only a search that opens an address passes. A combobox there may be a mail's "To", so its form must say it is a search.
       const lookup = target.lookup && (searchBox || (search && target.searchForm)) && !consequential(target.submits || '');
-      if ((target.inForm && !lookup) || pressing(target)) return `press Enter on ${named(target)}, which may send the form`;
-      if (target.editable && !search) return `press Enter in the box${target.name ? ` "${clip(target.name)}"` : ''}, which may send it`;
+      const step = everyday(target.type === 'submit' ? target.name : target.submits, target);
+      if ((target.inForm && !lookup && !step) || pressing(target)) return `press Enter on ${named(target)}, which may send the form`;
+      if (target.editable && !search && !step) return `press Enter in the box${target.name ? ` "${clip(target.name)}"` : ''}, which may send it`;
       return null;
     }
     if (key === 'space') {
@@ -153,8 +169,8 @@ export function siteOf(url) {
 }
 
 // The question as shown: a title and one sentence saying who, what and where.
-export function questionLines({ who, what, site }) {
-  return ['Allow this?', `${who} wants to ${what}${site ? ` on ${site}` : ''}.`];
+export function questionLines({ who, what, site, covers }) {
+  return ['Allow this?', `${who} wants to ${what}${site ? ` on ${site}` : ''}.${covers ? ' Yes also covers this button here for the next hour.' : ''}`];
 }
 
 // ---------- sites Octopus never touches ----------

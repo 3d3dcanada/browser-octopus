@@ -2,7 +2,7 @@
 // Refs map to elements through WeakRefs, so a ref dies with its element instead of leaking it.
 (() => {
   // Bump V when the runtime gains a function, so a page injected by an older copy gets the new one.
-  const V = 12;
+  const V = 13;
   if (window.__octopus?.V === V) return;
 
   const byId = new Map();
@@ -383,29 +383,41 @@
   const opensAddress = (form, button) => (form.hasAttribute('method') || form.hasAttribute('action'))
     && [form.getAttribute('method'), button?.getAttribute('formmethod')].every(m => !m || m.toLowerCase() === 'get');
 
+  // What a press inside a form would do, for the confirm gate. secret: the form holds a password or a payment card.
+  const SECRET = 'input[type="password"], [autocomplete*="cc-"]';
+  function formOf(e) {
+    const form = e.form || e.closest?.('form');
+    if (!form) return { inForm: false };
+    const button = buttonOf(form);
+    return { inForm: true, lookup: opensAddress(form, button), searchForm: !!form.closest('search, [role="search"]'),
+      submits: button ? nameOf(button) : '', secret: !!form.querySelector(SECRET) };
+  }
+
   // With no ref it describes the focused element (what a key press would hit), into open shadow roots.
   function info({ ref }) {
     let e = ref ? el(ref) : document.activeElement;
     if (!ref) while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement;
     if (!e) return null;
     if (!ref && (e.tagName === 'IFRAME' || e.tagName === 'FRAME')) return { frameIndex: frameIndexOf(e) };
-    const form = e.form || e.closest('form');
-    const button = form && buttonOf(form);
-    return { name: nameOf(e), role: roleOf(e), tag: e.tagName, type: e.type || '', inForm: !!form,
-      lookup: !!form && opensAddress(form, button), searchForm: !!form?.closest('search, [role="search"]'), submits: button ? nameOf(button) : '',
+    return { name: nameOf(e), role: roleOf(e), tag: e.tagName, type: e.type || '', ...formOf(e),
       editable: editable(e), multiLine: e.tagName === 'TEXTAREA' || e.isContentEditable };
   }
 
   // What a click at a viewport point would hit: the control under it (through open shadow roots),
   // or the element itself when it has its own text. Used by the confirm gate.
   // With a ref: covers is true when what is on top there is not the ref's element or inside it.
-  function infoAt({ x, y, ref }) {
+  function topAt(x, y) {
     let e = document.elementFromPoint(x, y);
     while (e?.shadowRoot) {
       const inner = e.shadowRoot.elementFromPoint(x, y);
       if (!inner || inner === e) break;
       e = inner;
     }
+    return e;
+  }
+  const above = e => e.parentElement || e.getRootNode()?.host;
+  function infoAt({ x, y, ref }) {
+    const e = topAt(x, y);
     const covers = !!ref;
     if (!e) return { name: '', role: 'generic', tag: '', type: '', inForm: false, covers };
     if (e.tagName === 'IFRAME' || e.tagName === 'FRAME') {
@@ -416,10 +428,64 @@
     const mine = ref && byId.get(ref)?.deref();
     for (let a = e; a && mine; a = a.parentElement || a.getRootNode()?.host) if (a === mine) return { ...info({ ref }), covers: false };
     for (let a = e; a; a = a.parentElement || a.getRootNode()?.host) {
-      if (interactive(a)) return { name: nameOf(a), role: roleOf(a), tag: a.tagName, type: a.type || '', inForm: !!a.closest('form'), covers };
+      if (interactive(a)) return { name: nameOf(a), role: roleOf(a), tag: a.tagName, type: a.type || '', ...formOf(a), covers };
     }
     const own = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ');
     return { name: clean(own), role: roleOf(e), tag: e.tagName, type: '', inForm: !!e.closest('form'), covers };
+  }
+
+  // A press made inside the page, for when the person is working in another window: the browser's own mouse press
+  // brings its window to the front and takes the keyboard from them. Events as a mouse sends them, with a pause between
+  // for the page's own work. { real } means only the browser's own press will do (a drawing, a player, a slider), and
+  // then nothing was sent. The last click goes after the answer, so a page it closes or a dialog it opens cannot lose it.
+  const NEEDS_MOUSE = 'canvas, embed, object, video, audio, input[type="range"]';
+  async function press({ x, y, button = 'left', clicks = 1 }) {
+    const e = topAt(x, y);
+    if (!e) return { done: true };
+    if (e.tagName === 'IFRAME' || e.tagName === 'FRAME') {
+      const b = boxOf(e);
+      e.focus({ preventScroll: true });
+      return { frameIndex: frameIndexOf(e), x: x - b.x, y: y - b.y };
+    }
+    if (e.matches(NEEDS_MOUSE)) return { real: true };
+    if (e.closest(':disabled')) return { done: true };
+    const right = button === 'right';
+    const send = (at, type, detail, down) => at.dispatchEvent(new (type.startsWith('pointer') || type === 'click' || type === 'contextmenu' ? PointerEvent : MouseEvent)(type, {
+      bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: screenX + x, screenY: screenY + y,
+      button: right ? 2 : 0, buttons: down ? (right ? 2 : 1) : 0, detail, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    const pause = () => new Promise(r => setTimeout(r));
+    for (let i = 1; i <= clicks; i++) {
+      const on = i === 1 ? e : topAt(x, y);
+      if (!on) break;
+      send(on, 'pointerdown', 0, true);
+      if (send(on, 'mousedown', i, true)) takeFocus(on, x, y);
+      if (right) send(on, 'contextmenu', 0, true);
+      await pause();
+      const up = topAt(x, y) || on;
+      send(up, 'pointerup', 0);
+      send(up, 'mouseup', i);
+      await pause();
+      if (right) continue;
+      // Pressed on one thing and let go on another: the click is for what holds both, as with a mouse.
+      let to = up;
+      while (to && to !== on && !holds(to, on)) to = above(to);
+      const last = () => { if (to?.isConnected) { send(to, 'click', i); if (i === 2) send(to, 'dblclick', i); } };
+      if (i === clicks) setTimeout(last); else { last(); await pause(); }
+    }
+    return { done: true };
+  }
+  const holds = (a, b) => { for (let n = b; n; n = above(n)) if (n === a) return true; return false; };
+  // Where a mouse press puts the keyboard: the nearest thing that takes it, the caret where it was pressed.
+  function takeFocus(on, x, y) {
+    let to = on;
+    while (to && !(to.tabIndex >= 0 || to.isContentEditable)) to = above(to);
+    if (!to) return document.activeElement?.blur?.();
+    const had = document.activeElement === to;
+    to.focus({ preventScroll: true });
+    if (to.isContentEditable) {
+      const r = document.caretRangeFromPoint(x, y);
+      if (r) { getSelection().removeAllRanges(); getSelection().addRange(r); }
+    } else if (!had && to.tagName === 'INPUT' && editable(to)) { try { to.setSelectionRange(to.value.length, to.value.length); } catch {} } // email and number have no caret to set
   }
 
   function focus({ ref, clear }) {
@@ -527,7 +593,7 @@
     };
   }
 
-  const api = { outline, find, pageText, markdown, point, info, infoAt, focus, setValue, mark, scrollAt, frameIndex, frameBox, markFrame, viewport, probeBox, visibleControls, settle, snap, changes };
+  const api = { outline, find, pageText, markdown, point, info, infoAt, press, focus, setValue, mark, scrollAt, frameIndex, frameBox, markFrame, viewport, probeBox, visibleControls, settle, snap, changes };
   // Every call says which frame this document is (0 for the top), for the refs it makes.
   window.__octopus = { V, call(fn, args) { framePart = args?.__frame ? `f${args.__frame}_` : ''; return api[fn](args); } };
 })();

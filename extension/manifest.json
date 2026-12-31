@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Browser Octopus",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Let Claude Code and other AI agents work in the browser you already use. It asks you before anything is bought, sent or deleted.",
   "minimum_chrome_version": "123",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzTR+W/j2uCZmghyTzphWnW/ibQO5B3O2HW2dXTIYrp4VqmpDSKj3NgCA17mxKJM/JDL8qlbYO4Mhjo7D9RqUOtpBWegRnNi2fg4+LEvgaIkRLdAcpmN8b+Tt3lsf8Mov39k/d0pG3R55Wauz71JLV6OolDbJfJgNnRE8JuReFqw3HDeNaLRdr/WhuE9VB6Im3WEL+3+P87dm2vwTCsL9mkXsUCS8pKt/Up9ryIGrE+QM8XxLgTLcfet5wTYZGdBMpegvsnyVov7Ax7KMZAdM/NtgTGJ15D9IoQlqcePPdMFKf2j0N4V0tu2WRmxEZjoENgjVBk0z76yGS/gSkLOSeQIDAQAB",

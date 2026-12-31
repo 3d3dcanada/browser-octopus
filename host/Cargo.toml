@@ -1,6 +1,6 @@
 [package]
 name = "browser-octopus"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Browser Octopus companion: native messaging host, MCP server and Claude Code runner"
 license = "MIT"

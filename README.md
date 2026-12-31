@@ -82,7 +82,7 @@ cd host && cargo build --release && ./target/release/browser-octopus install
 | `extension/lib/tools.json` | The one list of tools, read by the extension and built into the program |
 | `host/` | The program beside it, in Rust with one dependency: MCP server and link to the browser |
 | `packaging/` | The bundle and entry for the MCP registry |
-| `tests/`, `e2e/` | Unit tests, and 100 checks in a throwaway browser |
+| `tests/`, `e2e/` | Unit tests, and 102 checks in a throwaway browser |
 
 ```bash
 npm test

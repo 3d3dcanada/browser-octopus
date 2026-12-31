@@ -204,12 +204,24 @@ const server = createServer((req, res) => {
   // A page that gives another app access, and an everyday button beside it.
   if (req.url === '/consent') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Consent</title>
 <p>Photo app wants to see your files</p><button onclick="m.textContent='authorized'">Authorize</button> <button onclick="m.textContent='continued'">Continue</button><p id="m">idle</p>`); }
+  // A form of plain steps: "Continue" never asks, "Get rates" asks once, "Send" every time. pressed: how often each was.
+  if (req.url === '/steps') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Steps</title>
+<form action="/x" method="post" onsubmit="event.preventDefault(); const n = event.submitter.textContent; done[n] = (done[n] || 0) + 1; m.textContent = JSON.stringify(done)">
+<input aria-label="Postcode" name="p"><button>Get rates</button><button>Continue</button><button>Send</button></form><p id="m">none</p><script>const done = {};</script>`); }
+  // What a press does to a page: the order of its events, a menu that opens on the way down, a double click, a new tab.
+  if (req.url === '/press') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Press</title>
+<button id="b">Press here</button><button id="menu" onmousedown="list.hidden = false">Open menu</button><div id="list" hidden><button onclick="m.textContent = 'chosen'">Choice</button></div>
+<label><input type="checkbox" id="c"> Remember this</label><button disabled onclick="m.textContent = 'wrong'">Off switch</button>
+<input id="i" aria-label="Old words" value="old"><div id="ed" contenteditable role="textbox" aria-label="Editor">text</div>
+<button onclick="window.open('/two')">New tab</button><canvas id="cv" width="80" height="40" role="img" aria-label="Drawing"></canvas><p id="m">none</p><script>
+const seen = []; for (const k of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu']) b.addEventListener(k, e => { seen.push(k); if (k === 'contextmenu') e.preventDefault(); });
+cv.onclick = e => { m.textContent = 'drawn ' + e.isTrusted; };</script>`); }
   // A plain search form, and forms that only look like one: sent by POST, run by script, and one whose button deletes.
   if (req.url === '/lookup') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Lookup</title>
 <form action="/two"><input type="search" name="q" aria-label="Plain"><button>Search</button></form>
-<form action="/two" method="post"><input type="search" name="q" aria-label="Posted"><button>Search</button></form>
-<form onsubmit="return false"><input type="search" name="q" aria-label="Scripted"><button>Search</button></form>
-<form action="/two"><input type="search" name="q" aria-label="Switched"><button formmethod="post">Search</button></form>
+<form action="/two" method="post"><input type="search" name="q" aria-label="Posted"><button>Save</button></form>
+<form onsubmit="return false"><input type="search" name="q" aria-label="Scripted"><button>Save</button></form>
+<form action="/two"><input type="search" name="q" aria-label="Switched"><button formmethod="post">Save</button></form>
 <form action="/two"><input type="search" name="q" aria-label="Deleting"><button>Delete all</button></form>`); }
   if (req.url === '/keys') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(KEYS); }
   if (req.url.split('?')[0] === '/two') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Page two</title><h1>Second page</h1>'); }
@@ -348,6 +360,10 @@ async function callNow(name, args) {
   if (r.isError) throw new Error(`${name} failed: ${txt}`);
   return { r, txt };
 }
+// --behind: the browser says its window is behind another one, so clicks are made inside the page (see mouseClick);
+// --front: that it is in front, so they are the browser's own. The full run is done both ways.
+const place = ['--behind', '--front'].find(a => process.argv.includes(a));
+if (place) await swEval(`(() => { const get = chrome.windows.get; chrome.windows.get = async (...a) => ({ ...await get.apply(chrome.windows, a), focused: ${place === '--front'} }); return 1; })()`);
 const checks = [];
 let currentCheck = '';
 // --only <pattern>: run just the checks whose label matches this regular expression (to spend fewer Claude messages).
@@ -481,6 +497,43 @@ try {
     await Promise.race([call('key', { tabId: t, keys: 'Enter' }), new Promise((_, no) => setTimeout(no, 8000, new Error('a plain search asked the person')))]);
     await call('wait', { seconds: 0.5 });
     assert.match((await call('tabs_list', {})).txt, /\/two\?q=squid/);
+    await call('tab_close', { tabId: t });
+  });
+  await check('gate: one yes covers a plain form button on that site; Continue never asks, Send always does', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/steps' })).txt).tabId;
+    const ref = async q => (await call('find', { tabId: t, query: q })).txt.match(/button "[^"]*" \[(ref_\w+)\]/)[1];
+    const [rates, go, send] = [await ref('get rates'), await ref('continue'), await ref('send')];
+    const unasked = (name, args) => Promise.race([call(name, args), new Promise((_, no) => setTimeout(no, 8000, new Error('asked again')))]);
+    await unasked('click', { tabId: t, ref: go });
+    assert.match((await asked('click', { tabId: t, ref: rates }, true)).q, /Yes also covers this button here for the next hour/);
+    await unasked('click', { tabId: t, ref: rates });
+    await call('type', { tabId: t, ref: (await call('find', { tabId: t, query: 'postcode' })).txt.match(/\[(ref_\w+)\]/)[1], text: 'E3B' });
+    await unasked('key', { tabId: t, keys: 'Enter' });
+    for (const yes of [true, false]) assert.doesNotMatch((await asked('click', { tabId: t, ref: send }, yes)).q, /also covers/);
+    assert.equal(await pageSays(t, 'return m.textContent'), JSON.stringify({ Continue: 1, 'Get rates': 3, Send: 1 }));
+    await call('tab_close', { tabId: t });
+  });
+  await check('click: the events, focus and results of a press, whichever way it is made', async () => {
+    const t = JSON.parse((await call('tab_create', { url: site + '/press' })).txt).tabId;
+    const click = async (q, more) => call('click', { tabId: t, ref: (await call('find', { tabId: t, query: q })).txt.match(/\[(ref_\w+)\]/)[1], ...more });
+    const says = code => pageSays(t, `return ${code}`);
+    await click('press here');
+    assert.deepEqual(await says('seen.splice(0)'), ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']);
+    await click('press here', { clicks: 2 });
+    assert.deepEqual((await says('seen.splice(0)')).filter(k => k.includes('cl')), ['click', 'click', 'dblclick']);
+    await click('press here', { button: 'right' });
+    assert.ok((await says('seen.splice(0)')).includes('contextmenu'));
+    await click('open menu'); await click('choice');
+    assert.equal(await says('m.textContent'), 'chosen');
+    await click('remember this'); assert.equal(await says('c.checked'), true, 'a checkbox is set once');
+    await click('off switch'); assert.equal(await says('m.textContent'), 'chosen', 'a disabled button does nothing');
+    await click('editor'); assert.equal(await says('document.activeElement.id'), 'ed');
+    const { x, y } = await says("(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(cv.getBoundingClientRect())");
+    await call('click', { tabId: t, coordinate: [x, y] });
+    assert.equal(await says('m.textContent'), 'drawn true', 'a drawing gets the browser\'s own press');
+    const opened = (await click('new tab')).txt.match(/opened a new tab: tabId (\d+)/);
+    assert.ok(opened, 'the page may open a tab');
+    await call('tab_close', { tabId: Number(opened[1]) });
     await call('tab_close', { tabId: t });
   });
   await check('type with clear replaces the old text', async () => {

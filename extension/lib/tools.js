@@ -1,7 +1,7 @@
 // Browser tools. Runs in the service worker. One implementation serves the side panel agent and,
 // through the companion, every MCP client (Claude Code, Codex, Goose, Octopus).
 import { parseKeys } from './keys.js';
-import { isPrivateUrl, consequence, askerName, mustAsk, siteLine, blockedBy, fullUrl, webTab, NOT_WEB, filePath } from './guard.js';
+import { isPrivateUrl, consequence, formStep, askerName, mustAsk, siteLine, blockedBy, fullUrl, webTab, NOT_WEB, filePath } from './guard.js';
 import { zoomFor, downloadLine, changeText, shortUrl } from './report.js';
 import { RUNTIME_V } from './runtime-version.js';
 import { IDENTITY, quadMap, compose, apply, invert, mappedSize } from './geometry.js';
@@ -62,6 +62,8 @@ async function claim(tabId, ctx) {
 export async function endSession(session) {
   for (const [id, o] of await ownersNow()) if (o.session === session) owners.delete(id);
   await keepOwners();
+  const { formOk = {} } = await chrome.storage.session.get('formOk');
+  await chrome.storage.session.set({ formOk: Object.fromEntries(Object.entries(formOk).filter(([k]) => JSON.parse(k)[1] !== session)) });
 }
 
 // One action at a time in a window: a press or a picture needs its tab in front, so two sessions that share a
@@ -124,8 +126,10 @@ async function openTab(url, ctx) {
   const g = all.find(x => x.title === groupTitle(ctx)) || all[0];
   const win = g && (await chrome.windows.get(g.windowId).catch(() => null));
   if (win) {
-    const tab = await chrome.tabs.create({ url, windowId: win.id, active: true });
+    // Opened behind and then shown: a tab created in front takes the keyboard from the window the person is typing in.
+    const tab = await chrome.tabs.create({ url, windowId: win.id, active: false });
     await group(tab, ctx);
+    await chrome.tabs.update(tab.id, { active: true });
     return tab;
   }
   const w = await chrome.windows.create({ url, focused: false, width: 1280, height: 900 });
@@ -454,8 +458,8 @@ async function deepInfo(tabId, fn, args) {
     if (!f) return null;
     frame = f.frameId;
     // The tab's point in this frame's pixels, through the same map a click uses.
-    const local = fn === 'infoAt' ? apply(invert(await frameMatrix(tabId, frame)), args) : null;
-    r = await page(tabId, fn, fn === 'infoAt' ? { ...local, ref: args.ref } : {}, frame);
+    const local = 'x' in args ? apply(invert(await frameMatrix(tabId, frame)), args) : null;
+    r = await page(tabId, fn, { ...args, ...local }, frame);
   }
   return r?.frameIndex !== undefined || !r ? null : { ...r, frameId: frame }; // frameId: where it is, for the question's site
 }
@@ -550,8 +554,16 @@ async function loaded(tabId, ctx) {
 }
 const text = t => ({ content: [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }] });
 
+// The browser's own press brings its window to the front, so it is used only when the window is already there (or for
+// what a page cannot press by itself); otherwise the press is made inside the page and the person keeps typing elsewhere.
 async function mouseClick(tabId, x, y, button = 'left', clicks = 1) {
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  const inFront = (await chrome.windows.get((await chrome.tabs.get(tabId)).windowId)).focused;
+  if (!inFront && button !== 'middle') {
+    await cdp(tabId, 'Runtime.evaluate', { expression: '0', userGesture: true }); // the page may then open a tab, as after a real press
+    const r = await deepInfo(tabId, 'press', { x, y, button, clicks });
+    if (r?.done) return;
+  }
   for (let i = 1; i <= clicks; i++) {
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: i });
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: i });
@@ -1113,6 +1125,7 @@ async function askOpen(url, ctx, tab) {
   return null;
 }
 
+const FORM_OK_MS = 60 * 60000; // how long a yes to a plain form button holds, for that agent, site and button
 async function gate(name, args, ctx) {
   if (!GATED.has(name)) return null;
   const tab = await scopedTab(args.tabId, ctx);
@@ -1124,11 +1137,19 @@ async function gate(name, args, ctx) {
   // A target in another site's frame is named by that frame's address, never by what the page says.
   const fid = target?.frameId ?? target?.from?.frameId ?? target?.to?.frameId ?? frameOfRef(args.ref);
   const frameUrl = fid ? (await allFrames(tab.id)).find(f => f.frameId === fid)?.url : null;
-  const stop = await putToPerson(ctx, { site: siteLine(tab.url, frameUrl), what, tabId: tab.id, windowId: tab.windowId });
+  const site = siteLine(tab.url, frameUrl);
+  const step = name === 'click' || name === 'key' ? formStep(target) : null;
+  const okKey = JSON.stringify([ctx.source, ctx.session || '', site, step]);
+  if (step && Date.now() - ((await chrome.storage.session.get('formOk')).formOk?.[okKey] || 0) < FORM_OK_MS) return null;
+  const stop = await putToPerson(ctx, { site, what, covers: !!step, tabId: tab.id, windowId: tab.windowId });
   if (stop) return stop;
   // The yes was for what they saw: if the page changed under the question, nothing is done.
   const again = consequence(name, args, await targetOf(name, args).catch(() => null));
   if (again !== what) return refused('The page changed while the person was being asked, so nothing was done. Look at the page again.');
+  if (step) {
+    const { formOk = {} } = await chrome.storage.session.get('formOk');
+    await chrome.storage.session.set({ formOk: { ...formOk, [okKey]: Date.now() } });
+  }
   return null;
 }
 

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { RUNTIME_V } from '../extension/lib/runtime-version.js';
 import { toOpenAI, toAnthropic, anthropicAccumulator, openaiAccumulator, parseTextToolCalls, flattenForText } from '../extension/lib/models.js';
 import { compact, toToolResult, runAgent } from '../extension/lib/agent.js';
-import { isPrivateUrl, consequence, mustAsk, askerName, siteOf, questionLines, blockedBy, siteEntry, fullUrl, isWebUrl, webTab, consequential, filePath, shownPath, siteLine, hereLine } from '../extension/lib/guard.js';
+import { formStep, isPrivateUrl, consequence, mustAsk, askerName, siteOf, questionLines, blockedBy, siteEntry, fullUrl, isWebUrl, webTab, consequential, filePath, shownPath, siteLine, hereLine } from '../extension/lib/guard.js';
 import { callModel } from '../extension/lib/models.js';
 import { IDENTITY, quadMap, compose, apply, invert, mappedSize } from '../extension/lib/geometry.js';
 import TOOLS from '../extension/lib/tools.json' with { type: 'json' };
@@ -127,6 +127,10 @@ test('the confirm rule: what asks the person and what does not', () => {
     ['key', { keys: 'Enter' }, { name: 'Your name', role: 'textbox', type: 'text', inForm: true, lookup: true, searchForm: true, editable: true }, /send the form/],
     ['key', { keys: 'Enter' }, { name: 'To', role: 'combobox', type: 'text', inForm: true, lookup: true, searchForm: false, editable: true }, /send the form/],
     ['key', { keys: 'Enter' }, { name: 'Search', role: 'searchbox', type: 'search', inForm: true, lookup: true, submits: 'Delete all', editable: true }, /send the form/],
+    ['click', { ref: 'r' }, { name: 'Continue and pay', role: 'button', type: 'submit', inForm: true }, /Continue and pay/],
+    ['click', { ref: 'r' }, { name: 'Continue', role: 'button', type: 'submit', inForm: true, secret: true }, /Continue/],
+    ['key', { keys: 'Enter' }, { name: 'Postcode', role: 'textbox', type: 'text', inForm: true, submits: 'Get rates', editable: true }, /send the form/],
+    ['key', { keys: 'Enter' }, { name: 'Card', role: 'textbox', type: 'text', inForm: true, submits: 'Next', secret: true, editable: true }, /send the form/],
     ['key', { keys: 'Enter' }, { name: 'Delete', role: 'button', inForm: false }, /press Enter on the button "Delete"/],
     ['key', { keys: 'space' }, { name: 'Delete', role: 'button', inForm: false }, /press Space on the button "Delete"/],
     // Page code always asks, however it is written, and the question holds the code.
@@ -154,6 +158,10 @@ test('the confirm rule: what asks the person and what does not', () => {
     ['key', { keys: 'Enter' }, { name: 'City', role: 'combobox', type: 'text', inForm: false, editable: true, multiLine: false }],
     ['key', { keys: 'Enter' }, { name: 'Search', role: 'searchbox', type: 'search', inForm: true, lookup: true, submits: 'Search', editable: true, multiLine: false }],
     ['key', { keys: 'Enter' }, { name: 'Search', role: 'combobox', tag: 'TEXTAREA', inForm: true, lookup: true, searchForm: true, submits: '', editable: true, multiLine: true }],
+    ['click', { ref: 'r' }, { name: 'Continue', role: 'button', type: 'submit', inForm: true }],
+    ['click', { ref: 'r' }, { name: 'Next', role: 'button', type: 'submit', inForm: true, secret: false }],
+    ['key', { keys: 'Enter' }, { name: 'Postcode', role: 'textbox', type: 'text', inForm: true, submits: 'Next', editable: true }],
+    ['key', { keys: 'Enter' }, { name: 'Continue', role: 'button', type: 'submit', inForm: true, submits: 'Something else' }],
     ['key', { keys: 'shift+Enter' }, { name: 'Message', role: 'textbox', inForm: false, editable: true, multiLine: true }],
     ['key', { keys: 'shift+Enter' }, { name: 'Notes', role: 'textbox', tag: 'TEXTAREA', inForm: true, editable: true, multiLine: true }],
     ['key', { keys: 'Enter' }, { name: 'Next page', role: 'link', inForm: false }],
@@ -168,6 +176,18 @@ test('the confirm rule: what asks the person and what does not', () => {
     ['drag', { coordinate: [1, 2], to_coordinate: [3, 4] }, { from: { name: 'One', role: 'listitem' }, to: { name: 'Three', role: 'listitem' } }],
   ];
   for (const [tool, args, target] of quiet) assert.equal(consequence(tool, args, target), null, `${tool} ${JSON.stringify(args)}`);
+});
+
+test('one yes covers a plain form button, never one that pays, speaks or signs up, and never a form with a secret', () => {
+  const b = (name, more) => ({ name, role: 'button', type: 'submit', inForm: true, submits: name, ...more });
+  assert.equal(formStep(b('Get rates')), 'Get rates');
+  assert.equal(formStep({ name: 'Postcode', type: 'text', inForm: true, submits: 'Get rates' }), 'Get rates', 'Enter in its box is the same step');
+  for (const n of ['Buy now', 'Send', 'Submit', 'Comment', 'Register', 'Envoyer', 'Create account', '']) assert.equal(formStep(b(n)), null, n);
+  assert.equal(formStep(b('Get rates', { secret: true })), null);
+  assert.equal(formStep(b('Get rates', { inForm: false })), null);
+  assert.equal(formStep({ name: 'Message', type: 'textarea', inForm: true, submits: '' }), null, 'a chat box whose button has no name');
+  assert.equal(formStep(null), null);
+  assert.match(questionLines({ who: 'X', what: 'click it', site: 'a.com', covers: true })[1], /on a\.com\. Yes also covers this button here for the next hour\.$/);
 });
 
 test('who is asked: everyone by default, outside agents can be let through, uploads never', () => {

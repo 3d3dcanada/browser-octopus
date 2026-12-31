@@ -51,7 +51,10 @@ Everything the front page leaves out: the side panel, what asks first, the confi
     deletes, submits, withdraws, signs, agrees, accepts, approves, confirms, or gives another app access
     (Authorize, Allow, Grant), or that cancels a subscription, order or booking;
   - presses Enter in a form, or in a box outside a form that may send what is in it (a chat or mail box).
-    A search box does not ask, unless its form sends by POST, is run by the page's script or has a button that does one of the things above;
+    A search box does not ask, unless its form sends by POST or is run by the page's script and its button is not a plain one.
+    Plain form buttons (Continue, Next, Back, Search, Find, Filter, Calculate) do not ask, nor does Enter in their form.
+    Any other named form button ("Get rates") asks once, and the yes covers that button on that site for that agent for an hour.
+    A form that holds a password or a payment card always asks, and so do the words above;
   - runs page code (always, showing the start of the code);
   - gives a page a file from this computer (always, showing the whole file name);
   - opens an address on this computer or your local network (once per agent and site for the session).
