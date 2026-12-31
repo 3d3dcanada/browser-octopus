@@ -1,0 +1,22 @@
+{
+  "manifest_version": "0.3",
+  "name": "browser-octopus",
+  "display_name": "Browser Octopus",
+  "version": "@VERSION@",
+  "description": "Let Claude Code and other AI agents work in the browser you already use.",
+  "long_description": "Agents open tabs, read pages, click and fill in forms in your own signed-in browser, and the browser asks you before anything is bought, sent or deleted. This bundle is the MCP server. It also needs the Browser Octopus extension in your browser: the steps are at https://github.com/3d3dcanada/browser-octopus#install",
+  "author": { "name": "3D3D", "url": "https://3d3d.ca" },
+  "repository": { "type": "git", "url": "https://github.com/3d3dcanada/browser-octopus" },
+  "documentation": "https://github.com/3d3dcanada/browser-octopus#readme",
+  "support": "https://github.com/3d3dcanada/browser-octopus/issues",
+  "icon": "icon.png",
+  "license": "MIT",
+  "keywords": ["browser", "browser automation", "chrome extension", "claude code"],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/start.sh",
+    "mcp_config": { "command": "/bin/sh", "args": ["${__dirname}/server/start.sh", "mcp"] }
+  },
+  "tools_generated": true,
+  "compatibility": { "platforms": ["darwin", "linux"] }
+}

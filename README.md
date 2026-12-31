@@ -81,7 +81,8 @@ cd host && cargo build --release && ./target/release/browser-octopus install
 | `extension/` | Manifest V3, plain JavaScript, no build step, no code or fonts from the web |
 | `extension/lib/tools.json` | The one list of tools, read by the extension and built into the program |
 | `host/` | The program beside it, in Rust with one dependency: MCP server and link to the browser |
-| `tests/`, `e2e/` | Unit tests, and 97 checks in a throwaway browser |
+| `packaging/` | The bundle and entry for the MCP registry |
+| `tests/`, `e2e/` | Unit tests, and 98 checks in a throwaway browser |
 
 ```bash
 npm test

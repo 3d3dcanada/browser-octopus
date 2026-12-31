@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.3d3dcanada/browser-octopus",
+  "title": "Browser Octopus",
+  "description": "Let AI agents work in the browser you already use. It asks before it buys, sends or deletes.",
+  "version": "@VERSION@",
+  "websiteUrl": "https://github.com/3d3dcanada/browser-octopus#install",
+  "repository": { "url": "https://github.com/3d3dcanada/browser-octopus", "source": "github" },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/3d3dcanada/browser-octopus/releases/download/v@VERSION@/browser-octopus-@VERSION@.mcpb",
+      "fileSha256": "@SHA256@",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}
