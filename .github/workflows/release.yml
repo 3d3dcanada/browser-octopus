@@ -1,6 +1,9 @@
 name: Release
 on:
   push: { tags: ['v*'] }
+  workflow_dispatch: # build a tag again after its release failed
+    inputs: { tag: { description: 'Existing tag, such as v1.2.0', required: true } }
+env: { TAG: '${{ inputs.tag || github.ref_name }}' }
 permissions:
   contents: write
 jobs:
@@ -17,9 +20,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with: { ref: '${{ env.TAG }}' }
       - run: |
           for b in ${{ matrix.builds }}; do
-            target=${b%=*} d=browser-octopus-${GITHUB_REF_NAME#v}-${b#*=}
+            target=${b%=*} d=browser-octopus-${TAG#v}-${b#*=}
             rustup target add "$target"
             (cd host && cargo build --release --locked --target "$target")
             mkdir "$d"
@@ -27,7 +31,7 @@ jobs:
             cp "host/target/$target/release/browser-octopus$exe" README.md LICENSE "$d/"
             cp -R extension "$d/extension"
             if [ "$RUNNER_OS" = Windows ]; then f=$d.zip; 7z a -bso0 "$f" "$d"; else f=$d.tar.gz; tar -czf "$f" "$d"; fi
-            shasum -a 256 "$f" > "$f.sha256"
+            if [ "$RUNNER_OS" = Windows ]; then sha256sum "$f"; else shasum -a 256 "$f"; fi > "$f.sha256"
           done
       - uses: actions/upload-artifact@v7
         with:
@@ -41,12 +45,13 @@ jobs:
     outputs: { version: '${{ steps.v.outputs.version }}' }
     steps:
       - uses: actions/checkout@v7
+        with: { ref: '${{ env.TAG }}' }
       - uses: actions/download-artifact@v8
         with: { path: out, merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" out/* --title "Browser Octopus ${GITHUB_REF_NAME#v}" --generate-notes
+      - run: gh release create "$TAG" out/* --verify-tag --title "Browser Octopus ${TAG#v}" --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }
       - id: v
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
   registry:
     needs: publish
     permissions: { contents: write, id-token: write }
