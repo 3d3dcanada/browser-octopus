@@ -171,7 +171,8 @@ pub fn set_folder(input: &str) -> Result<PathBuf, String> {
     };
     if !p.is_absolute() {
         return Err(format!(
-            "\"{t}\" is not a full path. Start it with / or ~/."
+            "\"{t}\" is not a full path. Start it with {} or ~/.",
+            if cfg!(windows) { "C:\\" } else { "/" }
         ));
     }
     let mut cfg = paths::config()?;
@@ -354,12 +355,13 @@ mod tests {
         let cfg = d.join("config.json");
         fs::write(&cfg, r#"{"mcpServers":{"a":{"command":"x"}}}"#).unwrap();
         std::env::set_var("BROWSER_OCTOPUS_CONFIG", &cfg);
-        let p = set_folder("/tmp/octopus-saves-test").unwrap();
+        let want = d.join("saves");
+        let p = set_folder(want.to_str().unwrap()).unwrap();
         assert_eq!(mode(&cfg, 0o600), 0o600, "the config copy is private");
         let v: Value = serde_json::from_str(&fs::read_to_string(&cfg).unwrap()).unwrap();
         std::env::remove_var("BROWSER_OCTOPUS_CONFIG");
-        assert_eq!(p, PathBuf::from("/tmp/octopus-saves-test"));
-        assert_eq!(v["saveFolder"], "/tmp/octopus-saves-test");
+        assert_eq!(p, want);
+        assert_eq!(v["saveFolder"], want.to_str().unwrap());
         assert_eq!(v["mcpServers"]["a"]["command"], "x");
         assert!(set_folder("relative").is_err());
         fs::remove_dir_all(d).unwrap();

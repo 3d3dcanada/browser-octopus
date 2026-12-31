@@ -96,21 +96,25 @@ export function consequence(tool, args = {}, target) {
 // so the person is asked about the file that is sent. A path that is not absolute is refused.
 export function filePath(p) {
   const s = String(p ?? '');
-  if (!s.startsWith('/')) throw new Error(`Give each file as a full path from the root of this computer (it starts with /): ${clip(s, 80)}`);
+  // Windows: a drive letter, and no other colon, which would name a hidden part of a file. A path to another computer
+  // (\\server\share) is refused: opening it would sign the person in there.
+  const drive = /^[a-z]:[\\/](?!.*:)/i.test(s) ? s.slice(0, 2).toUpperCase() : '';
+  if (!drive && !s.startsWith('/')) throw new Error(`Give each file as a full path from the root of this computer (it starts with /, or with C:\\ on Windows): ${clip(s, 80)}`);
   const out = [];
-  for (const part of s.split('/')) {
+  for (const part of drive ? s.slice(2).split(/[\\/]/) : s.split('/')) {
     if (!part || part === '.') continue;
     if (part === '..') out.pop(); else out.push(part);
   }
-  return '/' + out.join('/');
+  return drive ? `${drive}\\${out.join('\\')}` : '/' + out.join('/');
 }
 // A long path keeps the start of its folders and the whole file name: "/home/u/projects/…/.ssh/id_rsa".
 export function shownPath(p, n = 90) {
   if (p.length <= n) return p;
-  const parts = p.split('/');
-  const tail = parts.slice(-2).join('/');
+  const sep = p.startsWith('/') ? '/' : '\\';
+  const parts = p.split(sep);
+  const tail = parts.slice(-2).join(sep);
   const end = tail.length + 2 <= n - 20 ? tail : parts.at(-1);
-  return p.slice(0, Math.max(20, n - end.length - 2)) + '…/' + end;
+  return p.slice(0, Math.max(20, n - end.length - 2)) + '…' + sep + end;
 }
 
 // The site a question names: the frame's own site when the target sits in a frame from another site.

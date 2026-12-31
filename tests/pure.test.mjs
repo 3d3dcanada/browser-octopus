@@ -449,6 +449,8 @@ test('the model is told the tab id and site, never the page title or the rest of
 
 test('the upload question shows the file that is sent: normalised, with its name kept', () => {
   assert.equal(filePath('/home/u/a/./a/./b/../.ssh//id_rsa'), '/home/u/a/a/.ssh/id_rsa');
+  assert.equal(filePath('c:\\Users\\u/x\\..\\.ssh\\id_rsa'), 'C:\\Users\\u\\.ssh\\id_rsa');
+  assert.match(shownPath('C:\\' + 'folder\\'.repeat(30) + '.ssh\\id_rsa'), /^C:\\folder.*…\\\.ssh\\id_rsa$/);
   const dotted = '/home/u/a' + '/./a'.repeat(60) + '/.ssh/id_rsa';
   assert.match(consequence('upload_file', { paths: [dotted] }), /\.ssh\/id_rsa$/);
   const long = '/home/u/' + 'deep/'.repeat(80) + 'tax-return-2026.pdf';
@@ -456,7 +458,7 @@ test('the upload question shows the file that is sent: normalised, with its name
   assert.ok(shown.length <= 90, shown);
   assert.match(shown, /^\/home\/u\/deep\/.*…\/deep\/tax-return-2026\.pdf$/);
   assert.match(consequence('upload_file', { paths: [long, '/a.txt'] }), /these 2 files.*tax-return-2026\.pdf, \/a\.txt$/);
-  for (const bad of ['id_rsa', './id_rsa', '~/.ssh/id_rsa', '', 'C:\\x']) assert.throws(() => filePath(bad), /full path/, bad);
+  for (const bad of ['id_rsa', './id_rsa', '~/.ssh/id_rsa', '', 'C:x', '\\\\server\\share\\x', 'C:\\a.txt:hidden']) assert.throws(() => filePath(bad), /full path/, bad);
   assert.throws(() => consequence('upload_file', { paths: ['notes.txt'] }), /full path/);
 });
 

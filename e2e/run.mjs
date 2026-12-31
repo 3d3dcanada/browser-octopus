@@ -8,7 +8,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
@@ -821,7 +821,7 @@ try {
     const pagePath = page.txt.match(/^Saved (.+)$/)[1];
     const shotPath = shot.txt.match(/^Saved (.+)$/)[1];
     assert.equal(pagePath, join(saves, 'shop.md'));
-    assert.match(shotPath, new RegExp(`^${saves}/octopus-test-shop-\\d{4}-\\d\\d-\\d\\d\\.jpg$`));
+    assert.match(shotPath, new RegExp(`^${(saves + sep).replace(/[\\.]/g, '\\$&')}octopus-test-shop-\\d{4}-\\d\\d-\\d\\d\\.jpg$`));
     const md = readFileSync(pagePath, 'utf8');
     assert.equal(md.split('\n')[0], '# Octopus test shop');
     assert.match(md.split('\n')[2], /^http:\/\/127\.0\.0\.1:\d+\/$/);
@@ -959,7 +959,8 @@ try {
       sleep(ms).then(() => ({ hung: true, txt: '', ms })),
     ]).then(r => { results.push({ check: currentCheck, tool: name, args, ...r, text: r.txt.slice(0, 300) }); console.log(`      ${name} ${r.hung ? 'no answer' : r.isError ? 'refused' : 'answered'} in ${r.ms} ms: ${r.txt.slice(0, 120).replace(/\n/g, ' ')}`); return r; });
   };
-  const hostname = readFileSync('/etc/hostname', 'utf8').trim();
+  const ownFile = win ? 'file:///C:/Windows/win.ini' : 'file:///etc/hostname'; // a file of this computer, and words from it
+  const hostname = win ? '16-bit app support' : readFileSync('/etc/hostname', 'utf8').trim();
   // node e2e/run.mjs --only '^stress' --stress 300 (or e2e/stress-press.mjs): scroll, then click by ref, N times,
   // across page lengths and button places. Counts presses the page never saw, and any seen twice.
   if (process.argv.includes('--stress')) await check('stress: scroll, then click by ref; every press reaches the page once', async () => {
@@ -991,8 +992,8 @@ try {
     const own = JSON.parse((await call('tab_create', { url: site + '/two' })).txt).tabId;
     const open = (await devPages()).length;
     try {
-      for (const [name, args] of [['tab_create', { url: 'file:///etc/hostname' }], ['tab_create', { url: ' FILE:///etc/hostname' }],
-        ['tab_create', { url: 'view-source:' + site + '/two' }], ['navigate', { tabId: own, url: 'file:///etc/hostname' }], ['navigate', { tabId: own, url: 'view-source:' + site + '/two' }]]) {
+      for (const [name, args] of [['tab_create', { url: ownFile }], ['tab_create', { url: ownFile.replace('file', ' FILE') }],
+        ['tab_create', { url: 'view-source:' + site + '/two' }], ['navigate', { tabId: own, url: ownFile }], ['navigate', { tabId: own, url: 'view-source:' + site + '/two' }]]) {
         const r = await timed(name, args, 20000);
         assert.ok(!r.hung, `${name} ${args.url} got no answer in 20 s`);
         assert.equal(r.isError, true, `${name} ${args.url} was not refused: ${r.txt}`);
@@ -1011,7 +1012,7 @@ try {
     const t = (await devPages()).find(p => p.url === site + '/?moved');
     const c = await cdpCall(t.webSocketDebuggerUrl);
     try {
-      await c.send('Page.navigate', { url: 'file:///etc/hostname' });
+      await c.send('Page.navigate', { url: ownFile });
       for (let i = 0; i < 40 && !(await devPages()).some(p => p.id === t.id && p.url.startsWith('file:')); i++) await sleep(100);
       for (const [name, args] of [['get_page_text', { tabId: own }], ['javascript', { tabId: own, code: 'return document.body.innerText' }],
         ['screenshot', { tabId: own }], ['read_page', { tabId: own }]]) {

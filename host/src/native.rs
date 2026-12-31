@@ -504,10 +504,14 @@ pub fn run(input: impl Read, out: Box<dyn Write + Send>) -> io::Result<()> {
         });
     }
     let mut input = input;
-    while let Some(msg) = frame::read(&mut input)? {
-        host.handle(msg);
-    }
-    // The browser closed the line: stop everything this host started.
+    let end = loop {
+        match frame::read(&mut input) {
+            Ok(Some(msg)) => host.handle(msg),
+            Ok(None) => break Ok(()),
+            Err(e) => break Err(e),
+        }
+    };
+    // The browser closed the line, one way or another: stop everything this host started.
     host.children.stop_all();
     for (_, mut c) in host.runs.lock().unwrap().drain() {
         let _ = c.kill();
@@ -515,7 +519,7 @@ pub fn run(input: impl Read, out: Box<dyn Write + Send>) -> io::Result<()> {
     if host.socket.is_some() {
         let _ = fs::remove_file(&sock);
     }
-    Ok(())
+    end
 }
 
 #[cfg(test)]
@@ -712,7 +716,11 @@ mod tests {
         assert_eq!(r["content"][0]["text"], "tab 1");
         fake.join().unwrap();
         drop(browser); // the browser closing its end ends the host
-        h.join().unwrap().unwrap();
+        let end = h.join().unwrap();
+        assert!(
+            end.is_ok() || cfg!(windows),
+            "{end:?}: only Windows calls a closed line a fault"
+        );
         assert!(
             !sock.exists(),
             "the socket is removed when the browser closes the line"

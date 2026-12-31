@@ -292,7 +292,11 @@ pub fn is_private_url(url: &str) -> bool {
     }
     match h.parse::<IpAddr>() {
         Ok(ip) => private_ip(ip),
-        Err(_) => false,
+        // "127.1" and "0x7f.1" are addresses too, to some programs and not to others: no public site is written so.
+        Err(_) => h
+            .rsplit('.')
+            .find(|p| !p.is_empty())
+            .is_some_and(|p| p.starts_with("0x") || p.bytes().all(|b| b.is_ascii_digit())),
     }
 }
 
@@ -380,11 +384,11 @@ mod tests {
     }
 
     #[test]
-    fn a_public_name_that_resolves_to_this_computer_is_refused() {
-        // 0x7f.1 passes the text rule (it has a dot and is not an address std parses), and the
-        // system resolver reads it as 127.0.0.1.
-        assert!(!is_private_url("http://0x7f.1/"));
-        assert!(check_url("http://0x7f.1/").is_err());
+    fn half_written_number_addresses_are_refused() {
+        // Some systems read these as 127.0.0.1 and some do not, so the text rule refuses them before the lookup.
+        for u in ["http://0x7f.1/", "http://127.1/", "http://example.0x7f/"] {
+            assert!(is_private_url(u) && check_url(u).is_err(), "{u}");
+        }
     }
 
     #[test]
