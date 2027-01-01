@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.3d3dcanada/browser-octopus",
   "title": "Browser Octopus",
-  "description": "Let AI agents work in the browser you already use. It asks before it buys, sends or deletes.",
+  "description": "Let AI agents work in the browser you already use. Asks first when a press looks like buy or send.",
   "version": "@VERSION@",
   "websiteUrl": "https://github.com/3d3dcanada/browser-octopus#install",
   "repository": { "url": "https://github.com/3d3dcanada/browser-octopus", "source": "github" },
