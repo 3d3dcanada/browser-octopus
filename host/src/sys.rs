@@ -254,7 +254,12 @@ mod loopback {
                 format!("{} {z} {z}\n", fake.local_addr().unwrap().port()),
             )
             .unwrap();
-            let t = thread::spawn(move || fake.accept().unwrap().0.write_all(&[b'1'; SECRET]));
+            let t = thread::spawn(move || {
+                let mut s = fake.accept().unwrap().0;
+                // Hung up with this unread, Windows may reset the line before the answer is seen.
+                s.read_exact(&mut [0u8; SECRET])?;
+                s.write_all(&[b'1'; SECRET])
+            });
             assert_eq!(
                 connect(&file).unwrap_err().kind(),
                 io::ErrorKind::ConnectionRefused
