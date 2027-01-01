@@ -5,6 +5,10 @@
 <p align="center"><b>Let Claude Code and other AI agents work in the browser you already use.</b><br>
 An MCP server and an extension for Brave, Chrome and other Chromium browsers.</p>
 
+<p align="center"><a href="https://github.com/3d3dcanada/browser-octopus/actions/workflows/ci.yml"><img src="https://github.com/3d3dcanada/browser-octopus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/3d3dcanada/browser-octopus/releases/latest"><img src="https://img.shields.io/github/v/release/3d3dcanada/browser-octopus" alt="Latest release"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="Licence: MIT"></a></p>
+
 Your agent opens tabs, reads pages, clicks, types and fills in forms, on the sites you are already signed in to. You watch it happen, and it asks you before a press it recognizes as buying, sending or deleting.
 
 - **It asks first.** A button that buys, pays, sends, posts, deletes or signs brings up a question that names the agent, the site and what is about to happen. So does giving a page a file. No answer means no. It knows these buttons by their words, in six languages ([what asks, and what does not](docs/DETAILS.md#safety)).
