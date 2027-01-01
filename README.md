@@ -3,11 +3,11 @@
 <h1 align="center">Browser Octopus</h1>
 
 <p align="center"><b>Let Claude Code and other AI agents work in the browser you already use.</b><br>
-An MCP server and a Chrome extension. Works in Brave, Chrome, Edge, Chromium and Vivaldi.</p>
+An MCP server and an extension for Brave, Chrome and other Chromium browsers.</p>
 
-Your agent opens tabs, reads pages, clicks, types and fills in forms, on the sites you are already signed in to. You watch it happen, and it asks you before it buys, sends or deletes anything.
+Your agent opens tabs, reads pages, clicks, types and fills in forms, on the sites you are already signed in to. You watch it happen, and it asks you before a press it recognizes as buying, sending or deleting.
 
-- **It asks first.** Buying, paying, sending, posting, deleting, signing and uploading a file each bring up a question that names the agent, the site and what is about to happen. No answer means no.
+- **It asks first.** A button that buys, pays, sends, posts, deletes or signs brings up a question that names the agent, the site and what is about to happen. So does giving a page a file. No answer means no. It knows these buttons by their words, in six languages ([what asks, and what does not](docs/DETAILS.md#safety)).
 - **Many agents, no mix-ups.** Every session gets a tab group of its own, named after the folder it works in. One session cannot use or close another one's tabs.
 - **Your other tabs stay yours.** Agents see only the tabs in their group. List the sites they may never touch, such as your bank.
 - **It finds things by what you call them.** "Basket", "log in", "next page" or "the search box" bring up the right button or box even when the page uses other words, or only a picture.
@@ -19,7 +19,12 @@ Your agent opens tabs, reads pages, clicks, types and fills in forms, on the sit
 
 ## Install
 
-For Windows, macOS and Linux.
+| | Status |
+|---|---|
+| Brave on Linux | Full browser checks, and our own daily browser |
+| Chromium on Windows | Browser checks on every change |
+| macOS | Built and unit tested on every change, not yet checked in a browser |
+| Chrome, Edge, Vivaldi | The installer sets them up, but we have not checked them yet. [Tell us how it goes](https://github.com/3d3dcanada/browser-octopus/issues) |
 
 1. Download the file for your computer from [Releases](https://github.com/3d3dcanada/browser-octopus/releases) and unpack it somewhere it can stay.
 2. In that folder, run:
@@ -72,8 +77,8 @@ Working in a tab does not take the keyboard from the window you are typing in. C
 An agent in your signed-in browser is a serious thing to allow, so here is what holds it back:
 
 - The program and the extension talk to each other on your computer. There is no server of ours, no account and no tracking. What a page says goes to the AI you chose, and nowhere else.
-- Page text is never treated as an instruction to press something. The question comes from the extension, so a page or a confused model cannot skip it.
-- Running code in a page and giving a page a file always ask.
+- Page text is never treated as an instruction to press something. The question comes from the extension, not from the AI.
+- Giving a page a file always asks. The other questions, running code in a page included, are on by default. One switch in Settings, Safety turns them off for outside agents such as Claude Code in a terminal.
 - Files on your computer and browser settings pages are refused. Your router and other local addresses ask first.
 - Everything done is listed under Activity, without the words you typed.
 
@@ -99,7 +104,9 @@ cd host && cargo test && cargo clippy --all-targets -- -D warnings && cd ..
 env -u DISPLAY -u XAUTHORITY -u WAYLAND_DISPLAY node e2e/run.mjs   # needs Brave; never touches your own profile
 ```
 
-Ideas and fixes are welcome. A fix comes with a check that failed before it. Wanted most: the asking words in more languages (`extension/lib/words.js`).
+## Contributing
+
+Ideas and fixes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to send one and what is wanted most.
 
 ## License
 

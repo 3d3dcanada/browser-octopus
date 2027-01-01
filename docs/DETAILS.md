@@ -55,7 +55,7 @@ Everything the front page leaves out: the side panel, what asks first, the confi
     Plain form buttons (Continue, Next, Back, Search, Find, Filter, Calculate) do not ask, nor does Enter in their form.
     Any other named form button ("Get rates") asks once, and the yes covers that button on that site for that agent for an hour.
     A form that holds a password or a payment card always asks, and so do the words above;
-  - runs page code (always, showing the start of the code);
+  - runs page code (every time, showing the start of the code);
   - gives a page a file from this computer (always, showing the whole file name);
   - opens an address on this computer or your local network (once per agent and site for the session).
 
@@ -66,8 +66,8 @@ Everything the front page leaves out: the side panel, what asks first, the confi
   the site (and the frame's own site when the control sits in another site's frame) and what will happen,
   in the side panel when it is open, otherwise in a small window. No answer in two minutes counts
   as no. One switch in Settings, Safety, on by default, covers outside agents: "Ask me before an outside
-  agent buys, sends, deletes, submits or uploads". Turn it off only for your own unattended agents; files
-  are always asked about. The side panel and the Claude lane always ask.
+  agent buys, sends, deletes, submits or uploads". With it off, page code and local addresses
+  do not ask either. Turn it off only for your own unattended agents; files are always asked about. The side panel and the Claude lane always ask.
 - **Your turn.** For a sign-in, a password, a code or anything else only you should do, an agent calls `ask_person`. A small window
   says what it needs, with Show me the tab, Not now and Done. The agent waits; it does not see what goes into password, payment
   card or one-time-code boxes: `read_page` and `find` say only that such a box is filled. A screenshot shows the page as you see it, and
