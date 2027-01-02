@@ -7,7 +7,8 @@ An MCP server and an extension for Brave, Chrome and other Chromium browsers.</p
 
 <p align="center"><a href="https://github.com/3d3dcanada/browser-octopus/actions/workflows/ci.yml"><img src="https://github.com/3d3dcanada/browser-octopus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 <a href="https://github.com/3d3dcanada/browser-octopus/releases/latest"><img src="https://img.shields.io/github/v/release/3d3dcanada/browser-octopus" alt="Latest release"></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="Licence: MIT"></a></p>
+<a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="Licence: MIT"></a>
+<a href="https://mcprush.com/to/browser-octopus-mcp?ref=badge"><img src="https://mcprush.com/badge/browser-octopus-mcp/compact.svg" alt="Browser Octopus MCP server on mcprush"></a></p>
 
 Your agent opens tabs, reads pages, clicks, types and fills in forms, on the sites you are already signed in to. You watch it happen, and it asks you before a press it recognizes as buying, sending or deleting.
 
